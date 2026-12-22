@@ -305,6 +305,13 @@ function addResource(state: GameState, key: keyof Resources, amount: number): vo
     key === "energy" ? Math.min(ENERGY_CAP, Math.max(0, next)) : Math.max(0, next);
 }
 
+// Длительная автономная игра не должна раздувать сейв историей циклов.
+function pruneOrderHistory(state: GameState): void {
+  const completed = state.orders.filter((order) => order.status === "done");
+  if (completed.length <= 40) return;
+  state.orders = [...getActiveOrders(state), ...completed.slice(-40)];
+}
+
 export interface TickSummary {
   shiftsCompleted: number;
   ordersCompleted: number;
@@ -436,6 +443,7 @@ export function tick(
   if (summary.ordersCompleted > 0 || summary.shiftsCompleted > 0) {
     state.lastReport = buildReport(state, summary, options);
   }
+  pruneOrderHistory(state);
   return summary;
 }
 
@@ -467,9 +475,10 @@ function buildReport(
  * с последнего сохранения и прокручивает его одной сводкой.
  */
 export function catchUpOffline(state: GameState, nowMs: number): TickSummary | null {
+  if (!Number.isFinite(nowMs)) return null;
   const awayMs = nowMs - state.lastSeenAt;
   state.lastSeenAt = nowMs;
-  if (awayMs < 60_000) return null;
+  if (awayMs < 1_000) return null;
   const summary = tick(state, awayMs, { offline: true });
   const producedParts = (Object.keys(summary.produced) as (keyof Resources)[])
     .filter((key) => (summary.produced[key] ?? 0) >= 1)

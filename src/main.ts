@@ -8,7 +8,13 @@ import {
   GAME_VERSION,
   type OrderKind,
 } from "./state/store";
-import { cancelOrder, catchUpOffline, getFacility, startOrder, tick } from "./state/simulation";
+import {
+  cancelOrder,
+  catchUpOffline,
+  getFacility,
+  startOrder,
+  tick,
+} from "./state/simulation";
 import { loadState, saveState } from "./state/save";
 
 async function main() {
@@ -30,53 +36,80 @@ async function main() {
   createEnvironment(scene);
   createBase(scene);
 
-  const hud = mountHud(hudRoot, state, {
+  let last = Date.now();
+  let lastSave = last;
+
+  // Синхронизируем состояние с Unix-time перед любым действием игрока.
+  const sync = () => {
+    const now = Date.now();
+    const delta = now - last;
+    if (delta <= 0) return null;
+    last = now;
+    return tick(state, delta);
+  };
+
+  const save = () => {
+    lastSave = Date.now();
+    void saveState(state);
+  };
+
+  // При закрытии или скрытии вкладки сначала догоняем время, затем сохраняем.
+  const persist = () => {
+    sync();
+    save();
+  };
+
+  let hud: ReturnType<typeof mountHud>;
+  hud = mountHud(hudRoot, state, {
     onMode: (mode) => {
+      sync();
       state.mode = mode;
       hud.update(state);
-      void saveState(state);
+      save();
     },
     onSelectFacility: (id) => {
+      sync();
       if (getFacility(state, id)) {
         state.selectedFacilityId = id;
-        hud.update(state);
       }
+      hud.update(state);
+      save();
     },
     onStartOrder: (kind: OrderKind, facilityId: string, repeat: boolean) => {
+      sync();
       startOrder(state, kind, facilityId, { repeat });
       hud.update(state);
-      void saveState(state);
+      save();
     },
     onCancelOrder: (orderId: string) => {
+      sync();
       cancelOrder(state, orderId);
       hud.update(state);
-      void saveState(state);
+      save();
     },
   });
 
   // Реальное время: смена идёт сама, работы выполняются и накапливают ресурсы.
   // Шаг считается от Date.now(), поэтому троттлинг фоновых вкладок не ломает темп.
-  let last = Date.now();
-  let lastSave = Date.now();
   window.setInterval(() => {
+    const summary = sync();
+    if (summary) hud.update(state);
     const now = Date.now();
-    const delta = now - last;
-    last = now;
-    if (delta <= 0) return;
-    const summary = tick(state, delta);
-    hud.update(state);
-    if (summary.shiftsCompleted > 0 || now - lastSave > 30_000) {
-      lastSave = now;
-      void saveState(state);
+    if (
+      summary &&
+      (summary.shiftsCompleted > 0 || now - lastSave > 30_000)
+    ) {
+      save();
     }
   }, 1000);
 
-  const persist = () => {
-    state.lastSeenAt = Date.now();
-    void saveState(state);
-  };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") persist();
+    if (document.visibilityState === "hidden") {
+      persist();
+    } else {
+      persist();
+      hud.update(state);
+    }
   });
   window.addEventListener("beforeunload", persist);
   window.addEventListener("pagehide", persist);
@@ -84,7 +117,7 @@ async function main() {
   engine.runRenderLoop(() => scene.render());
   window.addEventListener("resize", () => engine.resize());
 
-  void saveState(state);
+  save();
 }
 
 main();
