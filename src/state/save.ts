@@ -17,6 +17,9 @@ function openDb(): Promise<IDBDatabase> {
 
 export async function saveState(state: GameState): Promise<void> {
   try {
+    // Метка времени сохраняется вместе с состоянием: по ней считается
+    // автономный прогресс колонии при следующем открытии игры.
+    state.lastSeenAt = Date.now();
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");

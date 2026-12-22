@@ -1,14 +1,17 @@
+import type {
+  Facility,
+  FacilityKind,
+  GameState,
+  LogEntry,
+  OrderKind,
+  Resources,
+  WorkOrder,
+} from "./store";
 import {
   ENERGY_CAP,
+  OFFLINE_CATCHUP_CAP_MS,
+  SHIFT_DURATION_MS,
   SHIFTS_PER_SOL,
-  SHIFT_MS,
-  type Facility,
-  type FacilityKind,
-  type GameState,
-  type LogEntry,
-  type OrderKind,
-  type Resources,
-  type WorkOrder,
 } from "./store";
 
 export interface OrderTemplate {
@@ -18,11 +21,24 @@ export interface OrderTemplate {
   facilityKinds: FacilityKind[];
   crew: number;
   shifts: number;
+  /** Разовый расход при каждом назначении цикла. */
   cost: Partial<Resources>;
+  /** Что работа производит и в каком объёме за одну смену. */
+  yield?: { resource: keyof Resources; perShift: number };
 }
 
-// Работы идут в реальном времени: экипаж назначается один раз, дальше смены
-// сменяют друг друга сами, в том числе пока игра закрыта.
+export const RESOURCE_LABELS: Record<keyof Resources, string> = {
+  regolith: "реголит",
+  ice: "лёд",
+  helium3: "He-3",
+  energy: "энергия",
+};
+
+// Износ: базовый за смену и ускоренный при энергодефиците.
+const WEAR_PER_SHIFT = 0.12;
+const WEAR_BROWNOUT_PER_SHIFT = 0.8;
+
+// Работы выполняются сами в реальном времени; игрок только назначает их.
 export const ORDER_TEMPLATES: OrderTemplate[] = [
   {
     kind: "inspect",
@@ -31,13 +47,13 @@ export const ORDER_TEMPLATES: OrderTemplate[] = [
     facilityKinds: ["command", "habitat", "lifeSupport", "solar", "extractor"],
     crew: 1,
     shifts: 1,
-    cost: { energy: 2 },
+    cost: {},
   },
   {
     kind: "maintain",
     title: "Провести ТО",
-    description: "Восстановить узлы и снизить износ.",
-    facilityKinds: ["command", "habitat", "lifeSupport", "solar", "extractor"],
+    description: "Восстановить узлы и снизить риск отказа.",
+    facilityKinds: ["command", "habitat", "lifeSupport", "extractor"],
     crew: 2,
     shifts: 2,
     cost: { regolith: 6, energy: 3 },
@@ -48,8 +64,9 @@ export const ORDER_TEMPLATES: OrderTemplate[] = [
     description: "Заготовить материал для строительства.",
     facilityKinds: ["extractor"],
     crew: 2,
-    shifts: 3,
+    shifts: 2,
     cost: { energy: 8 },
+    yield: { resource: "regolith", perShift: 12 },
   },
   {
     kind: "extractIce",
@@ -57,33 +74,24 @@ export const ORDER_TEMPLATES: OrderTemplate[] = [
     description: "Получить воду и лёд для жизнеобеспечения.",
     facilityKinds: ["extractor"],
     crew: 2,
-    shifts: 3,
+    shifts: 2,
     cost: { energy: 6 },
+    yield: { resource: "ice", perShift: 8 },
   },
   {
     kind: "generatePower",
     title: "Выработка энергии",
-    description: "Развернуть резервные панели и пополнить запас.",
+    description: "Запустить солнечную ферму и пополнить накопитель.",
     facilityKinds: ["solar"],
     crew: 1,
     shifts: 1,
     cost: {},
+    yield: { resource: "energy", perShift: 28 },
   },
 ];
 
-/** Итоги одного шага симуляции (одной прошедшей смены). */
-export interface ShiftDelta {
-  completed: number;
-  gained: Resources;
-  deficit: boolean;
-}
-
-/** Суммарный итог досчёта прошедшего времени. */
-export interface SyncResult {
-  shifts: number;
-  completed: number;
-  gained: Resources;
-  deficitShifts: number;
+export function getTemplate(kind: OrderKind): OrderTemplate | undefined {
+  return ORDER_TEMPLATES.find((item) => item.kind === kind);
 }
 
 export function getFacility(state: GameState, id: string): Facility | undefined {
@@ -102,15 +110,7 @@ export function getAvailableCrew(state: GameState): number {
 }
 
 export function getPowerDraw(state: GameState): number {
-  return state.facilities
-    .filter((facility) => facility.condition > 20)
-    .reduce((sum, facility) => sum + facility.powerDraw, 0);
-}
-
-export function getPowerOutput(state: GameState): number {
-  return state.facilities
-    .filter((facility) => facility.condition > 20)
-    .reduce((sum, facility) => sum + (facility.powerOutput ?? 0), 0);
+  return state.facilities.reduce((sum, facility) => sum + facility.powerDraw, 0);
 }
 
 export function getOrderTemplatesForFacility(
@@ -122,6 +122,29 @@ export function getOrderTemplatesForFacility(
   return ORDER_TEMPLATES.filter((template) =>
     template.facilityKinds.includes(facility.kind)
   );
+}
+
+/** Сколько миллисекунд осталось до конца текущей смены. */
+export function getShiftRemainingMs(state: GameState): number {
+  return Math.max(0, SHIFT_DURATION_MS - state.shiftElapsedMs);
+}
+
+/** Сколько миллисекунд осталось до завершения работы (без учёта простоев). */
+export function getOrderRemainingMs(order: WorkOrder): number {
+  return Math.max(
+    0,
+    (order.shiftsLeft - 1) * SHIFT_DURATION_MS + (SHIFT_DURATION_MS - order.progressMs)
+  );
+}
+
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const mm = String(minutes).padStart(2, "0");
+  const ss = String(seconds).padStart(2, "0");
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function costEntries(cost: Partial<Resources>): [keyof Resources, number][] {
@@ -136,14 +159,16 @@ export function canStartOrder(
   facilityId: string
 ): { ok: boolean; reason: string } {
   const facility = getFacility(state, facilityId);
-  const template = ORDER_TEMPLATES.find((item) => item.kind === kind);
+  const template = getTemplate(kind);
   if (!facility || !template) return { ok: false, reason: "Такой работы нет." };
   if (!template.facilityKinds.includes(facility.kind)) {
     return { ok: false, reason: "Модуль не поддерживает эту работу." };
   }
-
   if (getActiveOrders(state).some((order) => order.facilityId === facilityId)) {
     return { ok: false, reason: "На этом модуле уже выполняется работа." };
+  }
+  if (facility.status === "offline" && kind !== "inspect") {
+    return { ok: false, reason: "Модуль отключён — сначала осмотр." };
   }
   if (getAvailableCrew(state) < template.crew) {
     return { ok: false, reason: "Не хватает свободного экипажа." };
@@ -152,7 +177,7 @@ export function canStartOrder(
     ([resource, amount]) => state.resources[resource] < amount
   );
   if (missing) {
-    return { ok: false, reason: `Не хватает ресурса: ${missing[0]}.` };
+    return { ok: false, reason: `Не хватает ресурса: ${RESOURCE_LABELS[missing[0]]}.` };
   }
   return { ok: true, reason: "" };
 }
@@ -164,7 +189,7 @@ function addLog(
 ): void {
   const nextId = state.log.reduce((max, entry) => Math.max(max, entry.id), 0) + 1;
   state.log.push({ id: nextId, sol: state.sol, shift: state.shift, text, tone });
-  if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+  if (state.log.length > 40) state.log.splice(0, state.log.length - 40);
 }
 
 function clampCondition(value: number): number {
@@ -177,78 +202,96 @@ function payCost(state: GameState, cost: Partial<Resources>): void {
   }
 }
 
+export interface StartOrderOptions {
+  repeat?: boolean;
+  /** Без записи в журнал (для автономных циклов). */
+  quiet?: boolean;
+}
+
 export function startOrder(
   state: GameState,
   kind: OrderKind,
-  facilityId: string
+  facilityId: string,
+  options: StartOrderOptions = {}
 ): boolean {
   const check = canStartOrder(state, kind, facilityId);
   if (!check.ok) {
     state.lastReport = check.reason;
+    if (!options.quiet) addLog(state, check.reason, "warn");
     return false;
   }
 
-  const template = ORDER_TEMPLATES.find((item) => item.kind === kind)!;
+  const template = getTemplate(kind)!;
   const facility = getFacility(state, facilityId)!;
   payCost(state, template.cost);
   const order: WorkOrder = {
-    id: `order-${state.sol}-${state.shift}-${state.orders.length + 1}`,
+    id: `order-${state.sol}-${state.shift}-${state.orders.length + 1}-${Date.now() % 100000}`,
     facilityId,
     kind,
     title: template.title,
     crew: template.crew,
     shiftsTotal: template.shifts,
     shiftsLeft: template.shifts,
+    progressMs: 0,
+    produced: 0,
+    repeat: options.repeat ?? false,
     status: "active",
   };
   state.orders.push(order);
-  state.lastReport = `${template.title}: экипаж назначен, работа займёт ${template.shifts} смен(ы).`;
-  addLog(state, `${facility.name}: назначена работа «${template.title}».`, "info");
+  const cycleNote = order.repeat ? " (цикл)" : "";
+  state.lastReport = `${template.title}${cycleNote}: экипаж назначен, ~${formatDuration(template.shifts * SHIFT_DURATION_MS)} до результата.`;
+  if (!options.quiet) {
+    addLog(state, `${facility.name}: назначена работа «${template.title}»${cycleNote}.`, "info");
+  }
   return true;
 }
 
-function completeOrder(state: GameState, order: WorkOrder, gained: Resources): void {
+/** Отменяет активную работу: экипаж освобождается, уже добытое остаётся. */
+export function cancelOrder(state: GameState, orderId: string): boolean {
+  const index = state.orders.findIndex(
+    (order) => order.id === orderId && order.status === "active"
+  );
+  if (index === -1) return false;
+  const [order] = state.orders.splice(index, 1);
   const facility = getFacility(state, order.facilityId);
+  addLog(
+    state,
+    `${facility?.name ?? "Модуль"}: работа «${order.title}» отменена, экипаж освобождён.`,
+    "warn"
+  );
+  state.lastReport = `«${order.title}» отменена. Свободный экипаж: ${getAvailableCrew(state)}.`;
+  return true;
+}
+
+function completeOrder(state: GameState, order: WorkOrder): void {
+  const facility = getFacility(state, order.facilityId);
+  order.status = "done";
   if (!facility) return;
 
   switch (order.kind) {
     case "inspect":
       facility.condition = clampCondition(facility.condition + 3);
       state.readiness.responsibility += 1;
-      addLog(state, `${facility.name}: осмотр завершён, состояние уточнено.`, "good");
       break;
     case "maintain":
       facility.condition = clampCondition(facility.condition + 24);
       state.readiness.responsibility += 2;
-      addLog(state, `${facility.name}: техническое обслуживание завершено.`, "good");
       break;
     case "extractRegolith":
-      state.resources.regolith += 30;
-      gained.regolith += 30;
-      facility.condition = clampCondition(facility.condition - 2);
-      addLog(state, `${facility.name}: заготовлено 30 реголита.`, "good");
-      break;
     case "extractIce":
-      state.resources.ice += 20;
-      gained.ice += 20;
-      facility.condition = clampCondition(facility.condition - 2);
-      addLog(state, `${facility.name}: добыто 20 льда.`, "good");
+      facility.condition = clampCondition(facility.condition - 0.5);
       break;
     case "generatePower":
-      state.resources.energy = Math.min(ENERGY_CAP, state.resources.energy + 18);
-      gained.energy += 18;
-      facility.condition = clampCondition(facility.condition - 1);
-      addLog(state, `${facility.name}: запас энергии пополнен на 18.`, "good");
+      facility.condition = clampCondition(facility.condition - 0.25);
       break;
   }
-  order.status = "done";
 }
 
-function updateStatuses(state: GameState, deficit: boolean): void {
+function updateStatuses(state: GameState): void {
   for (const facility of state.facilities) {
     if (facility.condition <= 20) {
       facility.status = "offline";
-    } else if (facility.condition < 80 || (deficit && facility.powerDraw > 0)) {
+    } else if (facility.condition < 80) {
       facility.status = "attention";
     } else {
       facility.status = "nominal";
@@ -256,100 +299,185 @@ function updateStatuses(state: GameState, deficit: boolean): void {
   }
 }
 
+function addResource(state: GameState, key: keyof Resources, amount: number): void {
+  const next = state.resources[key] + amount;
+  state.resources[key] =
+    key === "energy" ? Math.min(ENERGY_CAP, Math.max(0, next)) : Math.max(0, next);
+}
+
+export interface TickSummary {
+  shiftsCompleted: number;
+  ordersCompleted: number;
+  renewed: number;
+  produced: Partial<Record<keyof Resources, number>>;
+  brownoutShifts: number;
+}
+
+export interface TickOptions {
+  /** Автономный прогон: не писать лог на каждую смену, собрать сводку. */
+  offline?: boolean;
+}
+
 /**
- * Проводит ровно одну смену: энергобаланс, износ, продвижение работ.
- * Вызывается из досчёта времени, а не из кнопки.
+ * Продвигает симуляцию на deltaMs реального времени. Колония работает сама:
+ * активные работы непрерывно производят ресурсы, энергия тратится, модули
+ * изнашиваются, циклические работы перезапускаются. Вызывается из таймера
+ * интерфейса и при возвращении в игру (догон пропущенного времени).
  */
-export function advanceOneShift(state: GameState): ShiftDelta {
-  const gained: Resources = { regolith: 0, ice: 0, helium3: 0, energy: 0 };
-  let completed = 0;
+export function tick(
+  state: GameState,
+  deltaMs: number,
+  options: TickOptions = {}
+): TickSummary {
+  const summary: TickSummary = {
+    shiftsCompleted: 0,
+    ordersCompleted: 0,
+    renewed: 0,
+    produced: {},
+    brownoutShifts: 0,
+  };
+  const quiet = options.offline === true;
+  let remaining = Math.min(Math.max(0, deltaMs), OFFLINE_CATCHUP_CAP_MS);
 
-  // 1. Энергобаланс: смена сначала вырабатывает, потом тратит.
-  const output = getPowerOutput(state);
-  const draw = getPowerDraw(state);
-  const available = state.resources.energy + output;
-  const deficit = available < draw;
-  state.resources.energy = Math.max(0, Math.min(ENERGY_CAP, available - draw));
+  while (remaining > 0) {
+    const step = Math.min(remaining, SHIFT_DURATION_MS - state.shiftElapsedMs);
+    state.shiftElapsedMs += step;
+    remaining -= step;
 
-  // 2. Работы продвигаются на смену; завершённые приносят результат.
-  for (const order of getActiveOrders(state)) {
-    order.shiftsLeft -= 1;
-    if (order.shiftsLeft <= 0) {
-      completeOrder(state, order, gained);
-      completed += 1;
+    const fraction = step / SHIFT_DURATION_MS;
+    const brownout = state.resources.energy <= 0;
+
+    // Энергия: расход модулей — непрерывно (при дефиците тратить нечего).
+    const draw = getPowerDraw(state);
+    if (draw > 0 && !brownout) {
+      state.resources.energy = Math.max(0, state.resources.energy - draw * fraction);
+    }
+
+    for (const order of getActiveOrders(state)) {
+      const template = getTemplate(order.kind);
+      if (!template) continue;
+      const facility = getFacility(state, order.facilityId);
+      const facilityDown = !facility || facility.status === "offline";
+      // Без энергии работы стоят; выработка продолжается, пока ферма жива.
+      const runs = !facilityDown && (!brownout || order.kind === "generatePower");
+      if (!runs) continue;
+
+      // Непрерывная выдача продукта.
+      if (template.yield) {
+        const totalYield = template.yield.perShift * template.shifts;
+        const gain = Math.min(
+          template.yield.perShift * fraction,
+          Math.max(0, totalYield - order.produced)
+        );
+        if (gain > 0) {
+          addResource(state, template.yield.resource, gain);
+          order.produced += gain;
+          summary.produced[template.yield.resource] =
+            (summary.produced[template.yield.resource] ?? 0) + gain;
+        }
+      }
+
+      order.progressMs += step;
+      while (order.progressMs >= SHIFT_DURATION_MS && order.status === "active") {
+        order.progressMs -= SHIFT_DURATION_MS;
+        order.shiftsLeft -= 1;
+        if (order.shiftsLeft <= 0) {
+          completeOrder(state, order);
+          summary.ordersCompleted += 1;
+          if (!quiet) {
+            const facilityName = getFacility(state, order.facilityId)?.name ?? "Модуль";
+            addLog(state, `${facilityName}: «${order.title}» завершена.`, "good");
+          }
+          if (order.repeat) {
+            const check = canStartOrder(state, order.kind, order.facilityId);
+            if (check.ok) {
+              startOrder(state, order.kind, order.facilityId, { repeat: true, quiet });
+              summary.renewed += 1;
+            } else {
+              order.repeat = false;
+              addLog(
+                state,
+                `Цикл «${order.title}» остановлен: ${check.reason}`,
+                "warn"
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Износ: только у энергозависимых модулей; при дефиците — ускоренный.
+    const wearRate = brownout ? WEAR_BROWNOUT_PER_SHIFT : WEAR_PER_SHIFT;
+    for (const facility of state.facilities) {
+      if (facility.powerDraw > 0) {
+        facility.condition = clampCondition(facility.condition - wearRate * fraction);
+      }
+    }
+    updateStatuses(state);
+
+    if (state.shiftElapsedMs >= SHIFT_DURATION_MS) {
+      state.shiftElapsedMs -= SHIFT_DURATION_MS;
+      summary.shiftsCompleted += 1;
+      if (brownout) summary.brownoutShifts += 1;
+
+      const shiftLabel = `Сол ${state.sol}, смена ${state.shift}`;
+      if (brownout) {
+        addLog(state, `${shiftLabel}: энергодефицит, работы остановлены.`, "warn");
+      }
+
+      state.shift += 1;
+      if (state.shift > SHIFTS_PER_SOL) {
+        state.shift = 1;
+        state.sol += 1;
+      }
     }
   }
 
-  // 3. Износ идёт только вместе с ходом времени и неспешен: за сутки
-  // отсутствия техника теряет около шести процентов ресурса.
-  for (const facility of state.facilities) {
-    let wear = 0.02;
-    if (facility.condition <= 20) wear = 0.01;
-    else if (deficit && facility.powerDraw > 0) wear = 0.5;
-    facility.condition = clampCondition(facility.condition - wear);
+  if (summary.ordersCompleted > 0 || summary.shiftsCompleted > 0) {
+    state.lastReport = buildReport(state, summary, options);
   }
-  updateStatuses(state, deficit);
-
-  const shiftLabel = `Сол ${state.sol}, смена ${state.shift}`;
-  if (deficit) {
-    addLog(state, `${shiftLabel}: энергодефицит, оборудование изнашивается быстрее.`, "warn");
-    state.lastReport = `${shiftLabel}: не хватает энергии. Назначьте выработку на солнечной ферме.`;
-  } else if (completed > 0) {
-    state.lastReport = `${shiftLabel}: завершено работ: ${completed}.`;
-  }
-
-  // 4. Календарь.
-  state.shift += 1;
-  if (state.shift > SHIFTS_PER_SOL) {
-    state.shift = 1;
-    state.sol += 1;
-  }
-
-  return { completed, gained, deficit };
+  return summary;
 }
 
-const MAX_CATCHUP_SHIFTS = 4000; // ~14 суток отсутствия
+function buildReport(
+  state: GameState,
+  summary: TickSummary,
+  options: TickOptions
+): string {
+  const producedParts = (Object.keys(summary.produced) as (keyof Resources)[])
+    .filter((key) => (summary.produced[key] ?? 0) >= 1)
+    .map((key) => `+${Math.floor(summary.produced[key]!)} ${RESOURCE_LABELS[key]}`);
+  const producedText = producedParts.length ? " (" + producedParts.join(", ") + ")" : "";
+
+  if (options.offline && summary.shiftsCompleted > 1) {
+    const sols = Math.floor(summary.shiftsCompleted / SHIFTS_PER_SOL);
+    const shifts = summary.shiftsCompleted % SHIFTS_PER_SOL;
+    const timePart =
+      sols > 0 ? `${sols} сол(а) ${shifts} смен(ы)` : `${shifts} смен(ы)`;
+    return `Колония работала автономно ${timePart}: завершено работ ${summary.ordersCompleted}${producedText}.`;
+  }
+  if (summary.ordersCompleted > 0) {
+    return `Завершено работ: ${summary.ordersCompleted}${producedText}. Экипаж готов к новым назначениям.`;
+  }
+  return `Сол ${state.sol}, смена ${state.shift}. Работы продолжаются.`;
+}
 
 /**
- * Досчитывает все смены, прошедшие с shiftAnchorMs до момента now.
- * Даёт накопление ресурсов по завершённым заданиям и пока игрок в игре,
- * и пока он отсутствует.
+ * Догоняет симуляцию после возвращения игрока: считает реальное время
+ * с последнего сохранения и прокручивает его одной сводкой.
  */
-export function syncSimulation(state: GameState, now = Date.now()): SyncResult {
-  const result: SyncResult = {
-    shifts: 0,
-    completed: 0,
-    gained: { regolith: 0, ice: 0, helium3: 0, energy: 0 },
-    deficitShifts: 0,
-  };
-
-  if (!Number.isFinite(state.shiftAnchorMs)) state.shiftAnchorMs = now;
-  // Часы могли откатиться назад — просто выравниваем якорь.
-  if (now < state.shiftAnchorMs) state.shiftAnchorMs = now;
-
-  while (now - state.shiftAnchorMs >= SHIFT_MS && result.shifts < MAX_CATCHUP_SHIFTS) {
-    state.shiftAnchorMs += SHIFT_MS;
-    const delta = advanceOneShift(state);
-    result.shifts += 1;
-    result.completed += delta.completed;
-    result.gained.regolith += delta.gained.regolith;
-    result.gained.ice += delta.gained.ice;
-    result.gained.helium3 += delta.gained.helium3;
-    result.gained.energy += delta.gained.energy;
-    if (delta.deficit) result.deficitShifts += 1;
-  }
-
-  if (result.shifts >= MAX_CATCHUP_SHIFTS) {
-    state.shiftAnchorMs = now;
-  }
-  return result;
-}
-
-/** Доля текущей смены (0..1) и миллисекунды до следующей. */
-export function getShiftProgress(
-  state: GameState,
-  now = Date.now()
-): { fraction: number; remainingMs: number } {
-  const elapsed = Math.max(0, Math.min(SHIFT_MS, now - state.shiftAnchorMs));
-  return { fraction: elapsed / SHIFT_MS, remainingMs: SHIFT_MS - elapsed };
+export function catchUpOffline(state: GameState, nowMs: number): TickSummary | null {
+  const awayMs = nowMs - state.lastSeenAt;
+  state.lastSeenAt = nowMs;
+  if (awayMs < 60_000) return null;
+  const summary = tick(state, awayMs, { offline: true });
+  const producedParts = (Object.keys(summary.produced) as (keyof Resources)[])
+    .filter((key) => (summary.produced[key] ?? 0) >= 1)
+    .map((key) => `${RESOURCE_LABELS[key]} +${Math.floor(summary.produced[key]!)}`);
+  addLog(
+    state,
+    `Пока вас не было: ${summary.shiftsCompleted} смен, завершено работ ${summary.ordersCompleted}${producedParts.length ? " (" + producedParts.join(", ") + ")" : ""}.`,
+    summary.brownoutShifts > 0 ? "warn" : "good"
+  );
+  return summary;
 }

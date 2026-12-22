@@ -5,120 +5,86 @@ import { createBase } from "./engine/base";
 import { mountHud } from "./ui/hud";
 import {
   createInitialState,
-  migrateState,
+  GAME_VERSION,
   type OrderKind,
-  type Resources,
 } from "./state/store";
-import {
-  getFacility,
-  startOrder,
-  syncSimulation,
-  type SyncResult,
-} from "./state/simulation";
+import { cancelOrder, catchUpOffline, getFacility, startOrder, tick } from "./state/simulation";
 import { loadState, saveState } from "./state/save";
-
-const RESOURCE_LABELS: Record<keyof Resources, string> = {
-  regolith: "реголит",
-  ice: "лёд",
-  helium3: "He-3",
-  energy: "энергия",
-};
-
-function formatElapsed(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60000));
-  if (minutes < 60) return `${minutes} мин`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
-}
-
-function describeAway(result: SyncResult, elapsedMs: number): string {
-  const parts: string[] = [
-    `Вас не было ${formatElapsed(elapsedMs)} — прошло смен: ${result.shifts}.`,
-  ];
-  parts.push(
-    result.completed > 0
-      ? `Экипаж завершил работ: ${result.completed}.`
-      : "Активных работ не было — база работала в дежурном режиме."
-  );
-  const gained = (Object.keys(result.gained) as (keyof Resources)[])
-    .filter((key) => result.gained[key] > 0)
-    .map((key) => `+${Math.round(result.gained[key])} ${RESOURCE_LABELS[key]}`);
-  if (gained.length > 0) parts.push(`Получено: ${gained.join(", ")}.`);
-  if (result.deficitShifts > 0) {
-    parts.push(`Энергодефицит смен: ${result.deficitShifts} — технику стоит проверить.`);
-  }
-  return parts.join(" ");
-}
 
 async function main() {
   const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement;
   const hudRoot = document.getElementById("hud") as HTMLElement;
 
+  // Сейвы старых версий несовместимы с реалтайм-моделью — начинаем заново.
   const loaded = await loadState();
-  const state = migrateState(loaded) ?? createInitialState(Date.now());
+  const state = loaded?.version === GAME_VERSION ? loaded : createInitialState();
+  state.lastSeenAt = state.lastSeenAt ?? Date.now();
+
+  // Колония продолжала работать, пока игра была закрыта: догоняем время.
+  const away = catchUpOffline(state, Date.now());
+  if (away) {
+    state.lastReport = `С возвращением. ${state.lastReport}`;
+  }
 
   const { engine, scene } = createScene(canvas);
   createEnvironment(scene);
   createBase(scene);
 
-  let hud: ReturnType<typeof mountHud>;
-  const refresh = () => {
-    hud.update(state);
-    void saveState(state);
-  };
-
-  hud = mountHud(hudRoot, state, {
+  const hud = mountHud(hudRoot, state, {
     onMode: (mode) => {
       state.mode = mode;
-      refresh();
+      hud.update(state);
+      void saveState(state);
     },
     onSelectFacility: (id) => {
       if (getFacility(state, id)) {
         state.selectedFacilityId = id;
-        refresh();
+        hud.update(state);
       }
     },
-    onStartOrder: (kind: OrderKind, facilityId: string) => {
-      startOrder(state, kind, facilityId);
-      refresh();
+    onStartOrder: (kind: OrderKind, facilityId: string, repeat: boolean) => {
+      startOrder(state, kind, facilityId, { repeat });
+      hud.update(state);
+      void saveState(state);
+    },
+    onCancelOrder: (orderId: string) => {
+      cancelOrder(state, orderId);
+      hud.update(state);
+      void saveState(state);
     },
   });
 
-  // Досчёт времени, прошедшего пока игра была закрыта.
-  const now = Date.now();
-  const absenceMs = now - state.shiftAnchorMs;
-  const away = syncSimulation(state, now);
-  if (away.shifts > 0) {
-    const text = describeAway(away, absenceMs);
-    state.lastReport = text;
+  // Реальное время: смена идёт сама, работы выполняются и накапливают ресурсы.
+  // Шаг считается от Date.now(), поэтому троттлинг фоновых вкладок не ломает темп.
+  let last = Date.now();
+  let lastSave = Date.now();
+  window.setInterval(() => {
+    const now = Date.now();
+    const delta = now - last;
+    last = now;
+    if (delta <= 0) return;
+    const summary = tick(state, delta);
     hud.update(state);
-    hud.showAway(text);
-    void saveState(state);
-  }
-
-  // Живые часы: раз в секунду проверяем, не прошла ли смена.
-  // Сами работы считаются в syncSimulation — время идёт непрерывно.
-  const tick = () => {
-    const t = Date.now();
-    const result = syncSimulation(state, t);
-    if (result.shifts > 0) {
-      refresh();
-    } else {
-      hud.tick(state, t);
+    if (summary.shiftsCompleted > 0 || now - lastSave > 30_000) {
+      lastSave = now;
+      void saveState(state);
     }
-  };
-  window.setInterval(tick, 1000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) tick();
-  });
+  }, 1000);
 
-  const AUTOSAVE_MS = 20000;
-  window.setInterval(() => void saveState(state), AUTOSAVE_MS);
-  window.addEventListener("beforeunload", () => void saveState(state));
+  const persist = () => {
+    state.lastSeenAt = Date.now();
+    void saveState(state);
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") persist();
+  });
+  window.addEventListener("beforeunload", persist);
+  window.addEventListener("pagehide", persist);
 
   engine.runRenderLoop(() => scene.render());
   window.addEventListener("resize", () => engine.resize());
+
+  void saveState(state);
 }
 
 main();

@@ -29,10 +29,8 @@ export interface Facility {
   kind: FacilityKind;
   condition: number;
   status: FacilityStatus;
-  /** Энергия, потребляемая модулем за смену. */
+  /** Энергия, необходимая модулю на одну смену. */
   powerDraw: number;
-  /** Энергия, вырабатываемая модулем за смену. */
-  powerOutput?: number;
 }
 
 export type OrderKind =
@@ -52,6 +50,12 @@ export interface WorkOrder {
   crew: number;
   shiftsTotal: number;
   shiftsLeft: number;
+  /** Сколько миллисекунд текущей смены работа уже выполняется. */
+  progressMs: number;
+  /** Сколько продукта уже выдано (для точного итога). */
+  produced: number;
+  /** Циклическая работа: после завершения назначается заново, пока хватает ресурсов. */
+  repeat: boolean;
   status: OrderStatus;
 }
 
@@ -66,14 +70,12 @@ export interface LogEntry {
 export interface GameState {
   version: number;
   sol: number;
-  /** Текущая смена в соле (1..SHIFTS_PER_SOL). */
+  /** Три смены в сол; смена идёт в реальном времени. */
   shift: number;
-  /**
-   * Метка реального времени (мс), с которой началась текущая смена.
-   * Симуляция досчитывает прошедшие смены от неё, поэтому время идёт
-   * и пока игрок отсутствует, и после закрытия вкладки.
-   */
-  shiftAnchorMs: number;
+  /** Сколько миллисекунд текущей смены уже прошло. */
+  shiftElapsedMs: number;
+  /** Метка времени последнего сохранения — для догона после возвращения. */
+  lastSeenAt: number;
   resources: Resources;
   facilities: Facility[];
   orders: WorkOrder[];
@@ -86,21 +88,24 @@ export interface GameState {
   lastReport: string;
 }
 
-/** Одна смена длится 5 реальных минут; сол — 3 смены (15 минут). */
-export const SHIFT_MINUTES = 5;
-export const SHIFTS_PER_SOL = 3;
-export const SHIFT_MS = SHIFT_MINUTES * 60 * 1000;
-export const SOLAR_OUTPUT = 10;
-export const ENERGY_CAP = 200;
 export const GAME_VERSION = 3;
 
-export function createInitialState(now = Date.now()): GameState {
+/** Одна смена = 5 минут реального времени. Сол = 15 минут. */
+export const SHIFT_DURATION_MS = 5 * 60 * 1000;
+export const SHIFTS_PER_SOL = 3;
+/** Предел накопителя энергии. */
+export const ENERGY_CAP = 400;
+/** Максимум реального времени, которое догоняется после возвращения. */
+export const OFFLINE_CATCHUP_CAP_MS = 72 * 60 * 60 * 1000;
+
+export function createInitialState(): GameState {
   return {
     version: GAME_VERSION,
     sol: 1,
     shift: 1,
-    shiftAnchorMs: now,
-    resources: { regolith: 120, ice: 40, helium3: 8, energy: 80 },
+    shiftElapsedMs: 0,
+    lastSeenAt: Date.now(),
+    resources: { regolith: 120, ice: 40, helium3: 8, energy: 100 },
     facilities: [
       {
         id: "command",
@@ -116,32 +121,31 @@ export function createInitialState(now = Date.now()): GameState {
         kind: "habitat",
         condition: 88,
         status: "nominal",
-        powerDraw: 2,
+        powerDraw: 1,
       },
       {
         id: "life-support",
         name: "Жизнеобеспечение",
         kind: "lifeSupport",
-        condition: 90,
-        status: "nominal",
+        condition: 76,
+        status: "attention",
         powerDraw: 3,
       },
       {
         id: "solar",
         name: "Солнечная ферма",
         kind: "solar",
-        condition: 94,
+        condition: 91,
         status: "nominal",
         powerDraw: 0,
-        powerOutput: SOLAR_OUTPUT,
       },
       {
         id: "extractor",
         name: "Добывающий комплекс",
         kind: "extractor",
-        condition: 85,
-        status: "nominal",
-        powerDraw: 3,
+        condition: 72,
+        status: "attention",
+        powerDraw: 4,
       },
     ],
     orders: [],
@@ -155,38 +159,10 @@ export function createInitialState(now = Date.now()): GameState {
         id: 1,
         sol: 1,
         shift: 1,
-        text: "База вышла на связь. Назначьте экипаж на работы — они идут в реальном времени.",
+        text: "База готова. Назначьте работы — колония продолжит их сама.",
         tone: "info",
       },
     ],
-    lastReport: "Смена идёт. Назначьте работу — она выполнится сама, даже если выйти из игры.",
+    lastReport: "Симуляция идёт в реальном времени. Назначьте работы экипажу.",
   };
-}
-
-/** Приводит старые сохранения к актуальной модели. null — сейв слишком старый. */
-export function migrateState(raw: unknown, now = Date.now()): GameState | null {
-  if (!raw || typeof raw !== "object") return null;
-  const candidate = raw as Partial<GameState>;
-  if (candidate.version === GAME_VERSION && Array.isArray(candidate.facilities)) {
-    return candidate as GameState;
-  }
-  if (candidate.version === 2 && Array.isArray(candidate.facilities)) {
-    const fresh = createInitialState(now);
-    const solar = candidate.facilities.find((f) => f.kind === "solar");
-    if (solar) solar.powerOutput = SOLAR_OUTPUT;
-    return {
-      ...fresh,
-      sol: candidate.sol ?? fresh.sol,
-      shift: candidate.shift ?? fresh.shift,
-      resources: { ...fresh.resources, ...(candidate.resources ?? {}) },
-      facilities: candidate.facilities as Facility[],
-      orders: (candidate.orders ?? []).filter((order) => order.status === "active"),
-      crewTotal: candidate.crewTotal ?? fresh.crewTotal,
-      readiness: { ...fresh.readiness, ...(candidate.readiness ?? {}) },
-      log: candidate.log ?? fresh.log,
-      lastReport: fresh.lastReport,
-      shiftAnchorMs: now,
-    };
-  }
-  return null;
 }
