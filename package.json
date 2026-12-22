@@ -1,0 +1,19 @@
+{
+  "name": "horizon",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "HORIZON — симулятор освоения дальнего космоса (2081). Браузер → мобильный → APK.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^7.31.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "vite": "^5.4.0"
+  }
+}

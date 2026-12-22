@@ -1,0 +1,309 @@
+:root {
+  --bg-0: #05080f;
+  --bg-1: #0a0e1a;
+  --cyan: #7fe9ff;
+  --cyan-2: #4fd0ee;
+  --line: rgba(127, 233, 255, 0.35);
+  --line-soft: rgba(127, 233, 255, 0.15);
+  --amber: #ffb860;
+  --text: #cfe8f2;
+  --text-dim: #7d93a3;
+  --panel: rgba(8, 16, 28, 0.55);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 35%, #0a1424 0%, var(--bg-0) 70%);
+  color: var(--text);
+  font-family: "Rajdhani", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#renderCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+  z-index: 0;
+  display: block;
+}
+
+/* лёгкие сканлайны + виньетка поверх сцены */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+      0deg,
+      rgba(127, 233, 255, 0.025) 0 1px,
+      transparent 1px 3px
+    ),
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: block;
+}
+#hud .panel,
+#hud button,
+#hud .tabs,
+#hud .ai-corner {
+  pointer-events: auto;
+}
+
+/* панели с тонко-линейной эстетикой */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 0 18px rgba(127, 233, 255, 0.08), inset 0 0 24px rgba(127, 233, 255, 0.04);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border-radius: 2px;
+  padding: 10px 12px;
+  position: relative;
+}
+.panel::before,
+.panel::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-color: var(--cyan);
+  border-style: solid;
+}
+.panel::before {
+  top: -1px;
+  left: -1px;
+  border-width: 1px 0 0 1px;
+}
+.panel::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 1px 1px 0;
+}
+.panel-h {
+  font-family: "Orbitron", sans-serif;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--cyan);
+  opacity: 0.85;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+  padding-bottom: 5px;
+}
+
+/* верхняя панель */
+.hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 14px 18px;
+  gap: 12px;
+}
+.brand-title {
+  font-family: "Orbitron", sans-serif;
+  font-weight: 700;
+  font-size: 26px;
+  letter-spacing: 6px;
+  color: var(--cyan);
+  text-shadow: 0 0 14px rgba(127, 233, 255, 0.5);
+}
+.brand-sub {
+  font-size: 11px;
+  letter-spacing: 3px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.resources {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.res {
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  padding: 5px 9px;
+  min-width: 70px;
+  text-align: right;
+  backdrop-filter: blur(4px);
+}
+.res-k {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+}
+.res-v {
+  display: block;
+  font-family: "Orbitron", sans-serif;
+  font-size: 15px;
+  color: var(--cyan);
+}
+
+/* боковые доки */
+.hud-left {
+  position: absolute;
+  left: 18px;
+  top: 96px;
+  width: 190px;
+}
+.hud-right {
+  position: absolute;
+  right: 18px;
+  top: 96px;
+  width: 210px;
+}
+.stat {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 4px 0;
+  color: var(--text);
+}
+.stat span {
+  color: var(--text-dim);
+  letter-spacing: 1px;
+}
+.hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+/* присутствие ИИ (янтарный акцент — "другое") */
+.ai-corner {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(40, 24, 8, 0.45);
+  border: 1px solid rgba(255, 184, 96, 0.4);
+  border-radius: 2px;
+  padding: 5px 12px;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 0 16px rgba(255, 184, 96, 0.12);
+}
+.ai-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 10px var(--amber);
+  animation: pulse 2.4s infinite;
+}
+.ai-label {
+  font-family: "Orbitron", sans-serif;
+  font-size: 12px;
+  letter-spacing: 3px;
+  color: var(--amber);
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* нижняя панель */
+.hud-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  gap: 12px;
+}
+.tabs {
+  display: flex;
+  gap: 6px;
+}
+.tab {
+  font-family: "Orbitron", sans-serif;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: var(--text-dim);
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  padding: 9px 16px;
+  cursor: pointer;
+  transition: all 0.15s;
+  backdrop-filter: blur(4px);
+}
+.tab:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+.tab.active {
+  color: var(--bg-0);
+  background: var(--cyan);
+  border-color: var(--cyan);
+  box-shadow: 0 0 16px rgba(127, 233, 255, 0.5);
+}
+.alerts {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--cyan-2);
+  opacity: 0.7;
+}
+
+/* портрет: доки сворачиваются, интерфейс не ломается (landscape — основной) */
+@media (orientation: portrait) {
+  .hud-left,
+  .hud-right {
+    position: static;
+    width: auto;
+    margin: 0 18px;
+  }
+  .hud-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .resources {
+    justify-content: flex-start;
+  }
+  .hud-bottom {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tabs {
+    justify-content: space-between;
+  }
+  .tab {
+    flex: 1;
+  }
+}
