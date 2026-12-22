@@ -319,6 +319,7 @@ export interface TickSummary {
   ordersCompleted: number;
   renewed: number;
   shipsBuilt: number;
+  servicesCompleted: number;
   missionsCompleted: number;
   produced: Partial<Record<keyof Resources, number>>;
   brownoutShifts: number;
@@ -345,6 +346,7 @@ export function tick(
     ordersCompleted: 0,
     renewed: 0,
     shipsBuilt: 0,
+    servicesCompleted: 0,
     missionsCompleted: 0,
     produced: {},
     brownoutShifts: 0,
@@ -422,6 +424,7 @@ export function tick(
     // Верфь и миссии используют то же реальное время и офлайн-догоняние.
     const spaceSummary = tickSpace(state, step, quiet);
     summary.shipsBuilt += spaceSummary.shipsBuilt;
+    summary.servicesCompleted += spaceSummary.servicesCompleted;
     summary.missionsCompleted += spaceSummary.missionsCompleted;
     for (const [resource, amount] of Object.entries(spaceSummary.produced) as [
       keyof Resources,
@@ -460,6 +463,7 @@ export function tick(
   if (
     summary.ordersCompleted > 0 ||
     summary.shipsBuilt > 0 ||
+    summary.servicesCompleted > 0 ||
     summary.missionsCompleted > 0 ||
     summary.shiftsCompleted > 0
   ) {
@@ -480,6 +484,9 @@ function buildReport(
   const producedText = producedParts.length ? " (" + producedParts.join(", ") + ")" : "";
   const spaceParts = [
     summary.shipsBuilt > 0 ? `кораблей построено: ${summary.shipsBuilt}` : "",
+    summary.servicesCompleted > 0
+      ? `услуг верфи завершено: ${summary.servicesCompleted}`
+      : "",
     summary.missionsCompleted > 0
       ? `миссий завершено: ${summary.missionsCompleted}`
       : "",
@@ -496,6 +503,7 @@ function buildReport(
   if (
     summary.ordersCompleted > 0 ||
     summary.shipsBuilt > 0 ||
+    summary.servicesCompleted > 0 ||
     summary.missionsCompleted > 0
   ) {
     return `Завершено работ: ${summary.ordersCompleted}${spaceText}${producedText}. Экипаж готов к новым назначениям.`;
@@ -518,6 +526,9 @@ export function catchUpOffline(state: GameState, nowMs: number): TickSummary | n
     .map((key) => `${RESOURCE_LABELS[key]} +${Math.floor(summary.produced[key]!)}`);
   const spaceParts = [
     summary.shipsBuilt > 0 ? `построено кораблей: ${summary.shipsBuilt}` : "",
+    summary.servicesCompleted > 0
+      ? `услуг верфи завершено: ${summary.servicesCompleted}`
+      : "",
     summary.missionsCompleted > 0
       ? `миссий завершено: ${summary.missionsCompleted}`
       : "",

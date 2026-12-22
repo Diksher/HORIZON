@@ -60,7 +60,7 @@ export interface WorkOrder {
 }
 
 export type ShipClass = "survey" | "tug" | "hauler";
-export type ShipStatus = "docked" | "mission";
+export type ShipStatus = "docked" | "shipyard" | "mission";
 
 export interface Ship {
   id: string;
@@ -68,6 +68,8 @@ export interface Ship {
   class: ShipClass;
   status: ShipStatus;
   condition: number;
+  /** 1 — исходная комплектация, 2–3 — улучшения верфи. */
+  upgradeLevel?: number;
 }
 
 export type ShipyardOrderStatus = "active" | "done" | "cancelled";
@@ -78,6 +80,10 @@ export interface ShipyardOrder {
   durationMs: number;
   remainingMs: number;
   status: ShipyardOrderStatus;
+  /** По умолчанию — постройка нового корабля. */
+  operation?: "build" | "repair" | "upgrade";
+  /** Цель ремонт/улучшения; для постройки не используется. */
+  shipId?: string;
 }
 
 export type MissionStatus = "active" | "done" | "cancelled";
@@ -127,7 +133,8 @@ export interface GameState {
   lastReport: string;
 }
 
-export const GAME_VERSION = 4;
+export const GAME_VERSION = 5;
+export const SAVE_COMPATIBLE_VERSION = 4;
 
 /** Одна смена = 5 минут реального времени. Сол = 15 минут. */
 export const SHIFT_DURATION_MS = 5 * 60 * 1000;
@@ -136,6 +143,42 @@ export const SHIFTS_PER_SOL = 3;
 export const ENERGY_CAP = 400;
 /** Максимум реального времени, которое догоняется после возвращения. */
 export const OFFLINE_CATCHUP_CAP_MS = 72 * 60 * 60 * 1000;
+
+/**
+ * Мягкая миграция сохранений: добавляет новые необязательные поля, не сбрасывая
+ * ресурсы, экипаж, очереди или активные миссии. Старые корабли получают уровень 1.
+ */
+export function migrateLoadedState(raw: Partial<GameState>): GameState {
+  const initial = createInitialState();
+  const state: GameState = {
+    ...initial,
+    ...raw,
+    version: GAME_VERSION,
+    resources: { ...initial.resources, ...(raw.resources ?? {}) },
+    readiness: { ...initial.readiness, ...(raw.readiness ?? {}) },
+    facilities: Array.isArray(raw.facilities) ? raw.facilities : initial.facilities,
+    orders: Array.isArray(raw.orders) ? raw.orders : [],
+    ships: (Array.isArray(raw.ships) ? raw.ships : initial.ships).map((ship) => ({
+      ...ship,
+      upgradeLevel: ship.upgradeLevel ?? 1,
+    })),
+    shipyardOrders: (
+      Array.isArray(raw.shipyardOrders) ? raw.shipyardOrders : []
+    ).map((order) => ({ ...order, operation: order.operation ?? "build" })),
+    missions: Array.isArray(raw.missions) ? raw.missions : [],
+    log: Array.isArray(raw.log) ? raw.log : initial.log,
+  };
+
+  // Если операция уже сохранена, корабль не должен одновременно числиться свободным.
+  for (const order of state.shipyardOrders) {
+    if (!order.operation || order.operation === "build" || !order.shipId) continue;
+    const ship = state.ships.find((item) => item.id === order.shipId);
+    if (ship?.status === "docked" && order.status === "active") {
+      ship.status = "shipyard";
+    }
+  }
+  return state;
+}
 
 export function createInitialState(): GameState {
   return {
@@ -195,6 +238,7 @@ export function createInitialState(): GameState {
         class: "survey",
         status: "docked",
         condition: 100,
+        upgradeLevel: 1,
       },
     ],
     shipyardOrders: [],

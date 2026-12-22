@@ -28,6 +28,8 @@ export interface SpaceTarget {
   conditionLoss: number;
   readiness: Partial<Readiness>;
   unlockSol?: number;
+  /** Минимальное состояние корабля для рискованной миссии. */
+  minCondition?: number;
 }
 
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDefinition> = {
@@ -101,10 +103,53 @@ export const SPACE_TARGETS: SpaceTarget[] = [
     readiness: { humanity: 2, wisdom: 2 },
     unlockSol: 2,
   },
+  {
+    id: "kuiper-belt",
+    name: "Пояс Койпера",
+    description: "Дальний разведывательный выход к ледяным телам внешней системы.",
+    durationShifts: 10,
+    crew: 3,
+    allowedShips: ["hauler"],
+    cost: { energy: 35, ice: 10, helium3: 4 },
+    reward: { helium3: 18, regolith: 60 },
+    conditionLoss: 12,
+    readiness: { wisdom: 2, responsibility: 2 },
+    unlockSol: 3,
+    minCondition: 55,
+  },
+  {
+    id: "titan",
+    name: "Титан",
+    description: "Исследование атмосферы и поверхности большого спутника.",
+    durationShifts: 12,
+    crew: 4,
+    allowedShips: ["hauler"],
+    cost: { energy: 45, ice: 15, helium3: 6 },
+    reward: { helium3: 25, ice: 40 },
+    conditionLoss: 15,
+    readiness: { humanity: 2, wisdom: 3 },
+    unlockSol: 4,
+    minCondition: 65,
+  },
+  {
+    id: "outer-relay",
+    name: "Внешний ретранслятор",
+    description: "Дальняя линия связи. Требует подготовленного флота и запаса ресурсов.",
+    durationShifts: 14,
+    crew: 4,
+    allowedShips: ["hauler"],
+    cost: { energy: 50, helium3: 8, ice: 20 },
+    reward: { helium3: 30, regolith: 80 },
+    conditionLoss: 18,
+    readiness: { cooperation: 2, humanity: 3, wisdom: 2 },
+    unlockSol: 5,
+    minCondition: 75,
+  },
 ];
 
 export interface SpaceTickSummary {
   shipsBuilt: number;
+  servicesCompleted: number;
   missionsCompleted: number;
   produced: Partial<Record<keyof Resources, number>>;
 }
@@ -119,6 +164,47 @@ export function getSpaceTarget(targetId: string): SpaceTarget | undefined {
 
 export function getShip(state: GameState, shipId: string): Ship | undefined {
   return state.ships.find((ship) => ship.id === shipId);
+}
+
+export function getShipUpgradeLevel(ship: Ship): number {
+  return Math.max(1, Math.min(3, Math.floor(ship.upgradeLevel ?? 1)));
+}
+
+export interface ShipServiceQuote {
+  cost: Partial<Resources>;
+  shifts: number;
+}
+
+function scaleCost(
+  cost: Partial<Resources>,
+  multiplier: number
+): Partial<Resources> {
+  const result: Partial<Resources> = {};
+  for (const [resource, amount] of costEntries(cost)) {
+    result[resource] = Math.max(1, Math.ceil(amount * multiplier));
+  }
+  return result;
+}
+
+export function getRepairQuote(ship: Ship): ShipServiceQuote {
+  const missing = Math.max(0, 100 - ship.condition);
+  return {
+    cost: {
+      regolith: Math.max(1, Math.ceil(missing / 8)),
+      energy: Math.max(1, Math.ceil(missing / 10)),
+    },
+    shifts: Math.max(1, Math.ceil(missing / 20)),
+  };
+}
+
+export function getUpgradeQuote(ship: Ship): ShipServiceQuote | null {
+  const level = getShipUpgradeLevel(ship);
+  if (level >= 3) return null;
+  const nextLevel = level + 1;
+  return {
+    cost: scaleCost(SHIP_CLASSES[ship.class].cost, 0.5 * nextLevel),
+    shifts: 3 + nextLevel,
+  };
 }
 
 export function getActiveMissions(state: GameState): Mission[] {
@@ -246,9 +332,105 @@ export function cancelShipyardOrder(state: GameState, orderId: string): boolean 
   );
   if (!order) return false;
   order.status = "cancelled";
-  state.lastReport = "Постройка остановлена. Затраченные ресурсы не возвращаются.";
-  addSpaceLog(state, "Постройка на верфи остановлена.", "warn");
+  if (order.operation && order.operation !== "build" && order.shipId) {
+    const ship = getShip(state, order.shipId);
+    if (ship?.status === "shipyard") ship.status = "docked";
+  }
+  const operationName =
+    order.operation === "repair"
+      ? "ремонт"
+      : order.operation === "upgrade"
+        ? "улучшение"
+        : "постройка";
+  state.lastReport = `Операция «${operationName}» остановлена. Затраченные ресурсы не возвращаются.`;
+  addSpaceLog(state, `Операция верфи «${operationName}» остановлена.`, "warn");
   return true;
+}
+
+export type ShipServiceOperation = "repair" | "upgrade";
+
+export interface ShipServiceCheck {
+  ok: boolean;
+  reason: string;
+  ship?: Ship;
+  quote?: ShipServiceQuote;
+}
+
+function checkShipService(
+  state: GameState,
+  shipId: string,
+  operation: ShipServiceOperation
+): ShipServiceCheck {
+  const ship = getShip(state, shipId);
+  if (!ship) return { ok: false, reason: "Корабль не найден." };
+  if (ship.status !== "docked") {
+    return { ok: false, reason: "Сначала верните корабль на верфь.", ship };
+  }
+  if (getActiveShipyardOrders(state).length > 0) {
+    return { ok: false, reason: "Верфь уже занята другой операцией.", ship };
+  }
+  if (operation === "repair" && ship.condition >= 100) {
+    return { ok: false, reason: "Корабль уже в идеальном состоянии.", ship };
+  }
+  const quote =
+    operation === "repair" ? getRepairQuote(ship) : getUpgradeQuote(ship);
+  if (!quote) {
+    return { ok: false, reason: "Максимальный уровень улучшения достигнут.", ship };
+  }
+  if (!canPay(state, quote.cost)) {
+    return { ok: false, reason: "Не хватает ресурсов для операции.", ship, quote };
+  }
+  return { ok: true, reason: "", ship, quote };
+}
+
+export function canRepairShip(state: GameState, shipId: string): ShipServiceCheck {
+  return checkShipService(state, shipId, "repair");
+}
+
+export function canUpgradeShip(state: GameState, shipId: string): ShipServiceCheck {
+  return checkShipService(state, shipId, "upgrade");
+}
+
+function startShipService(
+  state: GameState,
+  shipId: string,
+  operation: ShipServiceOperation
+): boolean {
+  const check = checkShipService(state, shipId, operation);
+  if (!check.ok || !check.ship || !check.quote) {
+    state.lastReport = check.reason;
+    addSpaceLog(state, check.reason, "warn");
+    return false;
+  }
+  const { ship, quote } = check;
+  payCost(state, quote.cost);
+  ship.status = "shipyard";
+  const durationMs = quote.shifts * SHIFT_DURATION_MS;
+  state.shipyardOrders.push({
+    id: `service-${Date.now()}-${state.shipyardOrders.length + 1}`,
+    shipClass: ship.class,
+    shipId: ship.id,
+    operation,
+    durationMs,
+    remainingMs: durationMs,
+    status: "active",
+  });
+  const operationName = operation === "repair" ? "ремонт" : "улучшение";
+  state.lastReport = `Верфь начала операцию «${operationName}» для ${ship.name}.`;
+  addSpaceLog(
+    state,
+    `Верфь: начата операция «${operationName}» для ${ship.name}.`,
+    "info"
+  );
+  return true;
+}
+
+export function repairShip(state: GameState, shipId: string): boolean {
+  return startShipService(state, shipId, "repair");
+}
+
+export function upgradeShip(state: GameState, shipId: string): boolean {
+  return startShipService(state, shipId, "upgrade");
 }
 
 export interface LaunchCheck {
@@ -269,7 +451,8 @@ export function canLaunchMission(
   }
 
   const candidates = state.ships.filter((ship) => {
-    if (ship.status !== "docked" || ship.condition <= 0) return false;
+    if (ship.status !== "docked") return false;
+    if (ship.condition < (target.minCondition ?? 1)) return false;
     if (!target.allowedShips.includes(ship.class)) return false;
     return !shipId || ship.id === shipId;
   });
@@ -368,6 +551,7 @@ export function tickSpace(
 ): SpaceTickSummary {
   const summary: SpaceTickSummary = {
     shipsBuilt: 0,
+    servicesCompleted: 0,
     missionsCompleted: 0,
     produced: {},
   };
@@ -377,20 +561,46 @@ export function tickSpace(
     if (order.status !== "active" || state.resources.energy <= 0) continue;
     order.remainingMs = Math.max(0, order.remainingMs - deltaMs);
     if (order.remainingMs > 0) continue;
-    const definition = SHIP_CLASSES[order.shipClass];
-    const ship: Ship = {
-      id: `ship-${Date.now()}-${state.ships.length + 1}`,
-      name: `HOR-${String(state.ships.length + 1).padStart(2, "0")}`,
-      class: order.shipClass,
-      status: "docked",
-      condition: 100,
-    };
-    state.ships.push(ship);
+
+    const operation = order.operation ?? "build";
+    if (operation === "build") {
+      const definition = SHIP_CLASSES[order.shipClass];
+      const ship: Ship = {
+        id: `ship-${Date.now()}-${state.ships.length + 1}`,
+        name: `HOR-${String(state.ships.length + 1).padStart(2, "0")}`,
+        class: order.shipClass,
+        status: "docked",
+        condition: 100,
+        upgradeLevel: 1,
+      };
+      state.ships.push(ship);
+      order.status = "done";
+      summary.shipsBuilt += 1;
+      if (!quiet) {
+        addSpaceLog(state, `Верфь: ${definition.name} ${ship.name} готов к выходу.`, "good");
+        state.lastReport = `Постройка завершена: ${ship.name} (${definition.name}).`;
+      }
+      continue;
+    }
+
+    const ship = getShip(state, order.shipId ?? "");
+    if (!ship) {
+      order.status = "cancelled";
+      continue;
+    }
+    if (operation === "repair") {
+      ship.condition = 100;
+    } else {
+      ship.upgradeLevel = Math.min(3, getShipUpgradeLevel(ship) + 1);
+      ship.condition = 100;
+    }
+    if (ship.status === "shipyard") ship.status = "docked";
     order.status = "done";
-    summary.shipsBuilt += 1;
+    summary.servicesCompleted += 1;
     if (!quiet) {
-      addSpaceLog(state, `Верфь: ${definition.name} ${ship.name} готов к выходу.`, "good");
-      state.lastReport = `Постройка завершена: ${ship.name} (${definition.name}).`;
+      const operationName = operation === "repair" ? "ремонт" : "улучшение";
+      addSpaceLog(state, `Верфь: операция «${operationName}» для ${ship.name} завершена.`, "good");
+      state.lastReport = `Операция «${operationName}» для ${ship.name} завершена.`;
     }
   }
 
@@ -410,7 +620,10 @@ export function tickSpace(
       continue;
     }
 
-    for (const [resource, amount] of costEntries(target.reward)) {
+    const upgradeLevel = getShipUpgradeLevel(ship);
+    const rewardMultiplier = 1 + (upgradeLevel - 1) * 0.25;
+    for (const [resource, baseAmount] of costEntries(target.reward)) {
+      const amount = Math.ceil(baseAmount * rewardMultiplier);
       addResource(state, resource, amount);
       summary.produced[resource] = (summary.produced[resource] ?? 0) + amount;
     }
@@ -421,7 +634,11 @@ export function tickSpace(
       state.readiness[axis] += amount;
     }
     ship.status = "docked";
-    ship.condition = clampCondition(ship.condition - target.conditionLoss);
+    const conditionLoss = Math.max(
+      1,
+      target.conditionLoss - (upgradeLevel - 1) * 2
+    );
+    ship.condition = clampCondition(ship.condition - conditionLoss);
     mission.status = "done";
     summary.missionsCompleted += 1;
     if (!quiet) {

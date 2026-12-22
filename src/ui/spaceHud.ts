@@ -1,15 +1,20 @@
-import type { GameState, Resources, ShipClass } from "../state/store";
+import type { GameState, Resources, Ship, ShipClass } from "../state/store";
 import { SHIFT_DURATION_MS } from "../state/store";
 import {
   SHIP_CLASSES,
   SPACE_TARGETS,
   canLaunchMission,
+  canRepairShip,
   canStartShipyardOrder,
+  canUpgradeShip,
   getActiveMissions,
   getActiveShipyardOrders,
   getMissionProgress,
+  getRepairQuote,
   getShip,
+  getShipUpgradeLevel,
   getShipyardOrderProgress,
+  getUpgradeQuote,
 } from "../state/space";
 import { formatDuration, getAvailableCrew } from "../state/simulation";
 
@@ -49,19 +54,47 @@ function formatReward(reward: Partial<Resources>): string {
   return entries.map((key) => `+${reward[key]} ${RESOURCE_LABELS[key]}`).join(" · ");
 }
 
+function renderFleetRow(state: GameState, ship: Ship): string {
+  const mission = getActiveMissions(state).find((item) => item.shipId === ship.id);
+  const level = getShipUpgradeLevel(ship);
+  const repairQuote = getRepairQuote(ship);
+  const repairCheck = canRepairShip(state, ship.id);
+  const upgradeQuote = getUpgradeQuote(ship);
+  const upgradeCheck = canUpgradeShip(state, ship.id);
+  const actions =
+    ship.status === "docked"
+      ? `<div class="fleet-actions">
+          <button class="fleet-action" data-action="repair-ship" data-ship="${ship.id}" title="${escapeHtml(repairCheck.reason)}" ${repairCheck.ok ? "" : "disabled"}>РЕМОНТ · ${formatCost(repairQuote.cost)}</button>
+          <button class="fleet-action" data-action="upgrade-ship" data-ship="${ship.id}" title="${escapeHtml(upgradeCheck.reason)}" ${upgradeCheck.ok ? "" : "disabled"}>УЛУЧШЕНИЕ ${level}/3${upgradeQuote ? ` · ${formatCost(upgradeQuote.cost)}` : ""}</button>
+        </div>`
+      : "";
+  return `
+    <div class="fleet-row">
+      <div class="fleet-name"><b>${escapeHtml(ship.name)}</b><span>${SHIP_CLASSES[ship.class].name} · ${level}/3</span></div>
+      <div class="fleet-meta">${ship.status === "mission" ? `в миссии${mission ? ` · ${escapeHtml(mission.title)}` : ""}` : ship.status === "shipyard" ? "обслуживание на верфи" : "готова к полёту"} · состояние ${Math.round(ship.condition)}%</div>
+      ${actions}
+    </div>`;
+}
+
 function renderShipyard(state: GameState): string {
   const active = getActiveShipyardOrders(state);
   const activeHtml = active.length
     ? active
         .map((order) => {
           const definition = SHIP_CLASSES[order.shipClass];
+          const operation = order.operation ?? "build";
+          const serviceShip = order.shipId ? getShip(state, order.shipId) : undefined;
+          const title =
+            operation === "build"
+              ? definition.name
+              : `${operation === "repair" ? "Ремонт" : "Улучшение"} · ${serviceShip?.name ?? "корабль"}`;
           const progress = Math.round(getShipyardOrderProgress(order) * 100);
           const stalled = state.resources.energy <= 0;
           return `
             <div class="space-order${stalled ? " stalled" : ""}">
-              <div class="space-order-head"><b>${definition.name}</b><span>${stalled ? "ОЖИДАЕТ ЭНЕРГИЮ" : formatDuration(order.remainingMs)}</span></div>
+              <div class="space-order-head"><b>${escapeHtml(title)}</b><span>${stalled ? "ОЖИДАЕТ ЭНЕРГИЮ" : formatDuration(order.remainingMs)}</span></div>
               <div class="space-progress"><span style="width:${progress}%"></span></div>
-              <div class="space-meta">${progress}% · постройка ${definition.buildShifts} смен(ы)</div>
+              <div class="space-meta">${progress}% · ${operation === "build" ? `постройка ${definition.buildShifts} смен(ы)` : "операция верфи"}</div>
               <button class="space-cancel" data-action="cancel-build" data-order="${order.id}">ОТМЕНИТЬ</button>
             </div>`;
         })
@@ -83,18 +116,7 @@ function renderShipyard(state: GameState): string {
     .join("");
 
   const fleetHtml = state.ships.length
-    ? state.ships
-        .map((ship) => {
-          const mission = getActiveMissions(state).find(
-            (item) => item.shipId === ship.id
-          );
-          return `
-            <div class="fleet-row">
-              <div class="fleet-name"><b>${escapeHtml(ship.name)}</b><span>${SHIP_CLASSES[ship.class].name}</span></div>
-              <div class="fleet-meta">${ship.status === "mission" ? `в миссии${mission ? ` · ${escapeHtml(mission.title)}` : ""}` : "на верфи"} · состояние ${Math.round(ship.condition)}%</div>
-            </div>`;
-        })
-        .join("")
+    ? state.ships.map((ship) => renderFleetRow(state, ship)).join("")
     : `<div class="hint">Флот пуст. Постройте первый корабль.</div>`;
 
   return `
@@ -117,10 +139,13 @@ function renderMap(state: GameState): string {
     const shipNames = target.allowedShips
       .map((shipClass) => SHIP_CLASSES[shipClass].name)
       .join(", ");
+    const conditionRequirement = target.minCondition
+      ? ` · состояние ≥${target.minCondition}%`
+      : "";
     return `
       <div class="space-card target-card${locked ? " locked" : ""}">
         <div class="space-card-title">${escapeHtml(target.name)}</div>
-        <div class="space-card-meta">${formatDuration(target.durationShifts * SHIFT_DURATION_MS)} · экипаж ${target.crew} · ${shipNames}</div>
+        <div class="space-card-meta">${formatDuration(target.durationShifts * SHIFT_DURATION_MS)} · экипаж ${target.crew} · ${shipNames}${conditionRequirement}</div>
         <div class="space-card-description">${escapeHtml(target.description)}</div>
         <div class="space-reward">Груз: ${formatReward(target.reward)} · расход: ${formatCost(target.cost)}</div>
         <button class="space-launch" data-action="launch-mission" data-target="${target.id}" ${check.ok ? "" : "disabled"}>${locked ? "ЗАБЛОКИРОВАНО" : "ЗАПУСТИТЬ"}</button>
@@ -148,6 +173,7 @@ function renderMap(state: GameState): string {
   return `
     <div class="panel">
       <div class="panel-h">КОСМИЧЕСКАЯ КАРТА</div>
+      <div class="hint space-intro">Улучшенные корабли приносят больше груза и получают меньше износа.</div>
       <div class="space-summary">Свободный экипаж: ${getAvailableCrew(state)} / ${state.crewTotal}</div>
       <div class="space-list">${targetsHtml}</div>
     </div>

@@ -31,6 +31,8 @@ export interface HudActions {
   onLaunchMission(targetId: string): void;
   onCancelMission(missionId: string): void;
   onCancelBuild(orderId: string): void;
+  onRepairShip(shipId: string): void;
+  onUpgradeShip(shipId: string): void;
 }
 
 export interface HudHandle {
@@ -221,6 +223,12 @@ export function mountHud(
         break;
       case "cancel-build":
         if (button.dataset.order) actions.onCancelBuild(button.dataset.order);
+        break;
+      case "repair-ship":
+        if (button.dataset.ship) actions.onRepairShip(button.dataset.ship);
+        break;
+      case "upgrade-ship":
+        if (button.dataset.ship) actions.onUpgradeShip(button.dataset.ship);
         break;
     }
   });

@@ -6,6 +6,8 @@ import { mountHud } from "./ui/hud";
 import {
   createInitialState,
   GAME_VERSION,
+  SAVE_COMPATIBLE_VERSION,
+  migrateLoadedState,
   type OrderKind,
   type ShipClass,
 } from "./state/store";
@@ -21,16 +23,29 @@ import {
   cancelMission,
   cancelShipyardOrder,
   launchMission,
+  repairShip,
   startShipyardOrder,
+  upgradeShip,
 } from "./state/space";
 
 async function main() {
   const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement;
   const hudRoot = document.getElementById("hud") as HTMLElement;
 
-  // Сейвы старых версий несовместимы с реалтайм-моделью — начинаем заново.
+  // Старые совместимые сейвы переносятся без сброса прогресса.
+  // Более новые версии не перезаписываем и не начинаем заново.
   const loaded = await loadState();
-  const state = loaded?.version === GAME_VERSION ? loaded : createInitialState();
+  const canMigrate =
+    loaded &&
+    (loaded.version === SAVE_COMPATIBLE_VERSION ||
+      loaded.version === GAME_VERSION);
+  const state = loaded
+    ? canMigrate
+      ? migrateLoadedState(loaded)
+      : loaded.version > GAME_VERSION
+        ? loaded
+        : createInitialState()
+    : createInitialState();
   state.lastSeenAt = state.lastSeenAt ?? Date.now();
 
   // Колония продолжала работать, пока игра была закрыта: догоняем время.
@@ -115,6 +130,18 @@ async function main() {
     onCancelBuild: (orderId: string) => {
       sync();
       cancelShipyardOrder(state, orderId);
+      hud.update(state);
+      save();
+    },
+    onRepairShip: (shipId: string) => {
+      sync();
+      repairShip(state, shipId);
+      hud.update(state);
+      save();
+    },
+    onUpgradeShip: (shipId: string) => {
+      sync();
+      upgradeShip(state, shipId);
       hud.update(state);
       save();
     },

@@ -814,6 +814,32 @@ button.space-card:disabled,
   line-height: 1.5;
 }
 
+.fleet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+.fleet-action {
+  padding: 4px 6px;
+  color: var(--cyan-2);
+  background: rgba(127, 233, 255, 0.04);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 9px;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+}
+.fleet-action:hover:not(:disabled) {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+.fleet-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 /* портрет: доки сворачиваются, интерфейс не ломается (landscape — основной) */
 @media (orientation: portrait) {
   .hud-left,
