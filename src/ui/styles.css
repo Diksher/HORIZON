@@ -281,6 +281,212 @@ body::after {
   opacity: 0.7;
 }
 
+/* Активный контур симуляции */
+.hud-left,
+.hud-right {
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.hud-left {
+  width: 225px;
+}
+.hud-right {
+  width: 285px;
+}
+.log-panel {
+  margin-top: 10px;
+}
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.log-entry {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.log-entry.good {
+  color: var(--cyan);
+}
+.log-entry.warn {
+  color: var(--amber);
+}
+.log-time {
+  display: inline-block;
+  min-width: 30px;
+  margin-right: 6px;
+  color: var(--cyan-2);
+  font-family: "Orbitron", sans-serif;
+  font-size: 9px;
+}
+.facility-list,
+.order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.facility-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  color: var(--text);
+  text-align: left;
+  background: rgba(127, 233, 255, 0.035);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.facility-card:hover,
+.facility-card.selected {
+  background: rgba(127, 233, 255, 0.1);
+  border-color: var(--cyan);
+}
+.facility-card-name {
+  font-size: 13px;
+  letter-spacing: 0.4px;
+}
+.facility-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0.5px;
+}
+.status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 7px var(--cyan);
+}
+.status-dot.attention {
+  background: var(--amber);
+  box-shadow: 0 0 7px var(--amber);
+}
+.status-dot.offline {
+  background: #ff7272;
+  box-shadow: 0 0 7px #ff7272;
+}
+.selected-facility {
+  margin-bottom: 10px;
+}
+.facility-name {
+  color: var(--cyan);
+  font-family: "Orbitron", sans-serif;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+.condition-track {
+  height: 4px;
+  margin: 8px 0 5px;
+  overflow: hidden;
+  background: rgba(127, 233, 255, 0.12);
+}
+.condition-track span {
+  display: block;
+  height: 100%;
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+}
+.facility-meta {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.order-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  color: var(--text);
+  text-align: left;
+  background: rgba(127, 233, 255, 0.035);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.order-card:hover:not(:disabled) {
+  background: rgba(127, 233, 255, 0.1);
+  border-color: var(--cyan);
+}
+.order-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+.order-title {
+  color: var(--cyan);
+  font-size: 13px;
+}
+.order-meta {
+  color: var(--text);
+  font-size: 10px;
+  letter-spacing: 0.3px;
+}
+.order-description,
+.order-reason {
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1.3;
+}
+.order-reason {
+  color: var(--amber);
+}
+.active-order {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  color: var(--amber);
+  background: rgba(255, 184, 96, 0.07);
+  border: 1px solid rgba(255, 184, 96, 0.35);
+  font-size: 11px;
+}
+.active-order span {
+  color: var(--text-dim);
+  font-size: 10px;
+}
+.report-panel {
+  margin-top: 10px;
+}
+.shift-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+.advance {
+  padding: 11px 16px;
+  color: var(--bg-0);
+  background: var(--cyan);
+  border: 1px solid var(--cyan);
+  border-radius: 2px;
+  font-family: "Orbitron", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+  box-shadow: 0 0 18px rgba(127, 233, 255, 0.35);
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+.advance:hover {
+  box-shadow: 0 0 26px rgba(127, 233, 255, 0.65);
+  transform: translateY(-1px);
+}
+.alerts.warning {
+  color: var(--amber);
+}
+
 /* портрет: доки сворачиваются, интерфейс не ломается (landscape — основной) */
 @media (orientation: portrait) {
   .hud-left,
