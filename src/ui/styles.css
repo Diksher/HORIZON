@@ -646,6 +646,174 @@ body::after {
   box-shadow: 0 0 6px #ff7272;
 }
 
+/* Орбитальная верфь и космическая карта */
+[data-base-panel][hidden],
+[data-space-panel][hidden] {
+  display: none;
+}
+[data-base-panel] .panel + .panel,
+[data-space-panel] .panel + .panel {
+  margin-top: 10px;
+}
+.space-intro,
+.space-summary {
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.space-summary {
+  color: var(--cyan-2);
+}
+.space-list,
+.fleet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+.build-list {
+  margin-top: 10px;
+}
+.space-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  color: var(--text);
+  text-align: left;
+  background: rgba(127, 233, 255, 0.035);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+}
+button.space-card {
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+button.space-card:hover:not(:disabled) {
+  background: rgba(127, 233, 255, 0.1);
+  border-color: var(--cyan);
+}
+button.space-card:disabled,
+.space-launch:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+.space-card-title {
+  color: var(--cyan);
+  font-family: "Orbitron", sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.7px;
+}
+.space-card-meta,
+.space-card-description,
+.space-reward,
+.space-reason,
+.space-meta {
+  font-size: 10px;
+  line-height: 1.35;
+}
+.space-card-meta,
+.space-meta {
+  color: var(--text);
+}
+.space-card-description,
+.space-meta {
+  color: var(--text-dim);
+}
+.space-reward {
+  color: var(--cyan-2);
+}
+.space-reason {
+  color: var(--amber);
+}
+.target-card.locked {
+  opacity: 0.55;
+}
+.space-order {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  background: rgba(127, 233, 255, 0.04);
+  border: 1px solid var(--line-soft);
+}
+.space-order.stalled {
+  border-color: rgba(255, 184, 96, 0.55);
+}
+.space-order-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cyan);
+  font-size: 11px;
+}
+.space-order-head span {
+  color: var(--text-dim);
+  font-size: 10px;
+  text-align: right;
+}
+.space-progress {
+  height: 3px;
+  overflow: hidden;
+  background: rgba(127, 233, 255, 0.12);
+}
+.space-progress span {
+  display: block;
+  height: 100%;
+  background: var(--cyan);
+  box-shadow: 0 0 6px var(--cyan);
+}
+.space-cancel,
+.space-launch {
+  align-self: flex-start;
+  padding: 4px 7px;
+  color: var(--amber);
+  background: transparent;
+  border: 1px solid rgba(255, 184, 96, 0.35);
+  border-radius: 2px;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 9px;
+  letter-spacing: 0.7px;
+  cursor: pointer;
+}
+.space-launch {
+  color: var(--bg-0);
+  background: var(--cyan);
+  border-color: var(--cyan);
+}
+.space-cancel:hover {
+  color: #ff7272;
+  border-color: rgba(255, 114, 114, 0.55);
+}
+.fleet-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.fleet-row:last-child {
+  border-bottom: 0;
+}
+.fleet-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cyan);
+  font-size: 11px;
+}
+.fleet-name span,
+.fleet-meta {
+  color: var(--text-dim);
+  font-size: 10px;
+}
+.ai-message {
+  margin-bottom: 10px;
+  color: var(--amber);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 /* портрет: доки сворачиваются, интерфейс не ломается (landscape — основной) */
 @media (orientation: portrait) {
   .hud-left,

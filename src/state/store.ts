@@ -29,7 +29,7 @@ export interface Facility {
   kind: FacilityKind;
   condition: number;
   status: FacilityStatus;
-  /** Энергия, необходимая модулю на одну смену. */
+  /** Энергопотребление базы в смену. */
   powerDraw: number;
 }
 
@@ -59,6 +59,41 @@ export interface WorkOrder {
   status: OrderStatus;
 }
 
+export type ShipClass = "survey" | "tug" | "hauler";
+export type ShipStatus = "docked" | "mission";
+
+export interface Ship {
+  id: string;
+  name: string;
+  class: ShipClass;
+  status: ShipStatus;
+  condition: number;
+}
+
+export type ShipyardOrderStatus = "active" | "done" | "cancelled";
+
+export interface ShipyardOrder {
+  id: string;
+  shipClass: ShipClass;
+  durationMs: number;
+  remainingMs: number;
+  status: ShipyardOrderStatus;
+}
+
+export type MissionStatus = "active" | "done" | "cancelled";
+
+export interface Mission {
+  id: string;
+  shipId: string;
+  targetId: string;
+  title: string;
+  crew: number;
+  durationMs: number;
+  remainingMs: number;
+  progressMs: number;
+  status: MissionStatus;
+}
+
 export interface LogEntry {
   id: number;
   sol: number;
@@ -79,16 +114,20 @@ export interface GameState {
   resources: Resources;
   facilities: Facility[];
   orders: WorkOrder[];
+  ships: Ship[];
+  shipyardOrders: ShipyardOrder[];
+  missions: Mission[];
   crewTotal: number;
   mode: Mode;
   aiName: string | null;
   readiness: Readiness;
   selectedFacilityId: string;
+  selectedTargetId: string;
   log: LogEntry[];
   lastReport: string;
 }
 
-export const GAME_VERSION = 3;
+export const GAME_VERSION = 4;
 
 /** Одна смена = 5 минут реального времени. Сол = 15 минут. */
 export const SHIFT_DURATION_MS = 5 * 60 * 1000;
@@ -149,11 +188,23 @@ export function createInitialState(): GameState {
       },
     ],
     orders: [],
+    ships: [
+      {
+        id: "ship-survey-1",
+        name: "Горизонт-1",
+        class: "survey",
+        status: "docked",
+        condition: 100,
+      },
+    ],
+    shipyardOrders: [],
+    missions: [],
     crewTotal: 6,
     mode: "base",
     aiName: null,
     readiness: { cooperation: 0, responsibility: 0, wisdom: 0, humanity: 0 },
     selectedFacilityId: "command",
+    selectedTargetId: "lunar-orbit",
     log: [
       {
         id: 1,

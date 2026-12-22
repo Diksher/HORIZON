@@ -7,6 +7,7 @@ import {
   createInitialState,
   GAME_VERSION,
   type OrderKind,
+  type ShipClass,
 } from "./state/store";
 import {
   cancelOrder,
@@ -16,6 +17,12 @@ import {
   tick,
 } from "./state/simulation";
 import { loadState, saveState } from "./state/save";
+import {
+  cancelMission,
+  cancelShipyardOrder,
+  launchMission,
+  startShipyardOrder,
+} from "./state/space";
 
 async function main() {
   const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement;
@@ -84,6 +91,30 @@ async function main() {
     onCancelOrder: (orderId: string) => {
       sync();
       cancelOrder(state, orderId);
+      hud.update(state);
+      save();
+    },
+    onBuildShip: (shipClass: ShipClass) => {
+      sync();
+      startShipyardOrder(state, shipClass);
+      hud.update(state);
+      save();
+    },
+    onLaunchMission: (targetId: string) => {
+      sync();
+      launchMission(state, targetId);
+      hud.update(state);
+      save();
+    },
+    onCancelMission: (missionId: string) => {
+      sync();
+      cancelMission(state, missionId);
+      hud.update(state);
+      save();
+    },
+    onCancelBuild: (orderId: string) => {
+      sync();
+      cancelShipyardOrder(state, orderId);
       hud.update(state);
       save();
     },

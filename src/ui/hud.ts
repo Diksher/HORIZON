@@ -1,4 +1,4 @@
-import type { GameState, Mode, OrderKind, Resources } from "../state/store";
+import type { GameState, Mode, OrderKind, Resources, ShipClass } from "../state/store";
 import { SHIFT_DURATION_MS } from "../state/store";
 import {
   canStartOrder,
@@ -13,6 +13,7 @@ import {
   getTemplate,
   RESOURCE_LABELS,
 } from "../state/simulation";
+import { renderSpaceHud } from "./spaceHud";
 
 const MODES: { id: Mode; label: string }[] = [
   { id: "base", label: "БАЗА" },
@@ -26,6 +27,10 @@ export interface HudActions {
   onSelectFacility(id: string): void;
   onStartOrder(kind: OrderKind, facilityId: string, repeat: boolean): void;
   onCancelOrder(orderId: string): void;
+  onBuildShip(shipClass: ShipClass): void;
+  onLaunchMission(targetId: string): void;
+  onCancelMission(missionId: string): void;
+  onCancelBuild(orderId: string): void;
 }
 
 export interface HudHandle {
@@ -111,19 +116,22 @@ export function mountHud(
     </div>
 
     <div class="hud-right">
-      <div class="panel">
-        <div class="panel-h">МОДУЛИ БАЗЫ</div>
-        <div class="facility-list" data-facilities></div>
+      <div data-base-panel>
+        <div class="panel">
+          <div class="panel-h">МОДУЛИ БАЗЫ</div>
+          <div class="facility-list" data-facilities></div>
+        </div>
+        <div class="panel">
+          <div class="panel-h">НАЗНАЧЕНИЕ РАБОТЫ</div>
+          <div data-facility></div>
+          <label class="repeat-row">
+            <input type="checkbox" data-repeat checked />
+            <span>Цикл: повторять работу после завершения</span>
+          </label>
+          <div class="order-list" data-orders></div>
+        </div>
       </div>
-      <div class="panel">
-        <div class="panel-h">НАЗНАЧЕНИЕ РАБОТЫ</div>
-        <div data-facility></div>
-        <label class="repeat-row">
-          <input type="checkbox" data-repeat checked />
-          <span>Цикл: повторять работу после завершения</span>
-        </label>
-        <div class="order-list" data-orders></div>
-      </div>
+      <div data-space-panel hidden></div>
       <div class="panel report-panel">
         <div class="panel-h">СВОДКА</div>
         <div class="hint" data-report></div>
@@ -153,6 +161,8 @@ export function mountHud(
     </div>
   `;
 
+  const basePanel = root.querySelector<HTMLElement>("[data-base-panel]");
+  const spacePanel = root.querySelector<HTMLElement>("[data-space-panel]");
   const resEls = root.querySelectorAll<HTMLElement>("[data-res]");
   const flowEls = root.querySelectorAll<HTMLElement>("[data-flow]");
   const timeEl = root.querySelector<HTMLElement>("[data-time]");
@@ -198,6 +208,20 @@ export function mountHud(
       case "cancel":
         if (button.dataset.order) actions.onCancelOrder(button.dataset.order);
         break;
+      case "build-ship":
+        if (button.dataset.shipClass) {
+          actions.onBuildShip(button.dataset.shipClass as ShipClass);
+        }
+        break;
+      case "launch-mission":
+        if (button.dataset.target) actions.onLaunchMission(button.dataset.target);
+        break;
+      case "cancel-mission":
+        if (button.dataset.mission) actions.onCancelMission(button.dataset.mission);
+        break;
+      case "cancel-build":
+        if (button.dataset.order) actions.onCancelBuild(button.dataset.order);
+        break;
     }
   });
 
@@ -205,6 +229,11 @@ export function mountHud(
 
   function update(s: GameState) {
     currentState = s;
+    if (basePanel) basePanel.hidden = s.mode !== "base";
+    if (spacePanel) {
+      spacePanel.hidden = s.mode === "base";
+      spacePanel.innerHTML = s.mode === "base" ? "" : renderSpaceHud(s);
+    }
     resEls.forEach((element) => {
       const key = element.dataset.res as keyof Resources;
       element.textContent = String(Math.floor(s.resources[key]));

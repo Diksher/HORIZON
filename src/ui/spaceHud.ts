@@ -1,0 +1,174 @@
+import type { GameState, Resources, ShipClass } from "../state/store";
+import { SHIFT_DURATION_MS } from "../state/store";
+import {
+  SHIP_CLASSES,
+  SPACE_TARGETS,
+  canLaunchMission,
+  canStartShipyardOrder,
+  getActiveMissions,
+  getActiveShipyardOrders,
+  getMissionProgress,
+  getShip,
+  getShipyardOrderProgress,
+} from "../state/space";
+import { formatDuration, getAvailableCrew } from "../state/simulation";
+
+const RESOURCE_LABELS: Record<keyof Resources, string> = {
+  regolith: "реголит",
+  ice: "лёд",
+  helium3: "He-3",
+  energy: "энергия",
+};
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const replacements: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;",
+    };
+    return replacements[character];
+  });
+}
+
+function formatCost(cost: Partial<Resources>): string {
+  const entries = (Object.keys(cost) as (keyof Resources)[]).filter(
+    (key) => (cost[key] ?? 0) > 0
+  );
+  if (entries.length === 0) return "без расхода";
+  return entries.map((key) => `${cost[key]} ${RESOURCE_LABELS[key]}`).join(" · ");
+}
+
+function formatReward(reward: Partial<Resources>): string {
+  const entries = (Object.keys(reward) as (keyof Resources)[]).filter(
+    (key) => (reward[key] ?? 0) > 0
+  );
+  if (entries.length === 0) return "без груза";
+  return entries.map((key) => `+${reward[key]} ${RESOURCE_LABELS[key]}`).join(" · ");
+}
+
+function renderShipyard(state: GameState): string {
+  const active = getActiveShipyardOrders(state);
+  const activeHtml = active.length
+    ? active
+        .map((order) => {
+          const definition = SHIP_CLASSES[order.shipClass];
+          const progress = Math.round(getShipyardOrderProgress(order) * 100);
+          const stalled = state.resources.energy <= 0;
+          return `
+            <div class="space-order${stalled ? " stalled" : ""}">
+              <div class="space-order-head"><b>${definition.name}</b><span>${stalled ? "ОЖИДАЕТ ЭНЕРГИЮ" : formatDuration(order.remainingMs)}</span></div>
+              <div class="space-progress"><span style="width:${progress}%"></span></div>
+              <div class="space-meta">${progress}% · постройка ${definition.buildShifts} смен(ы)</div>
+              <button class="space-cancel" data-action="cancel-build" data-order="${order.id}">ОТМЕНИТЬ</button>
+            </div>`;
+        })
+        .join("")
+    : `<div class="hint">Верфь свободна. Выберите класс корабля.</div>`;
+
+  const buildHtml = (Object.keys(SHIP_CLASSES) as ShipClass[])
+    .map((shipClass) => {
+      const definition = SHIP_CLASSES[shipClass];
+      const check = canStartShipyardOrder(state, shipClass);
+      return `
+        <button class="space-card build-card" data-action="build-ship" data-ship-class="${shipClass}" ${check.ok ? "" : "disabled"}>
+          <span class="space-card-title">${definition.name}</span>
+          <span class="space-card-meta">${definition.buildShifts} смен(ы) · ${formatCost(definition.cost)}</span>
+          <span class="space-card-description">${definition.description}</span>
+          ${check.ok ? "" : `<span class="space-reason">${escapeHtml(check.reason)}</span>`}
+        </button>`;
+    })
+    .join("");
+
+  const fleetHtml = state.ships.length
+    ? state.ships
+        .map((ship) => {
+          const mission = getActiveMissions(state).find(
+            (item) => item.shipId === ship.id
+          );
+          return `
+            <div class="fleet-row">
+              <div class="fleet-name"><b>${escapeHtml(ship.name)}</b><span>${SHIP_CLASSES[ship.class].name}</span></div>
+              <div class="fleet-meta">${ship.status === "mission" ? `в миссии${mission ? ` · ${escapeHtml(mission.title)}` : ""}` : "на верфи"} · состояние ${Math.round(ship.condition)}%</div>
+            </div>`;
+        })
+        .join("")
+    : `<div class="hint">Флот пуст. Постройте первый корабль.</div>`;
+
+  return `
+    <div class="panel">
+      <div class="panel-h">ОРБИТАЛЬНАЯ ВЕРФЬ</div>
+      <div class="hint space-intro">Постройка идёт в реальном времени. Можно закрыть игру.</div>
+      <div class="space-list">${activeHtml}</div>
+      <div class="space-list build-list">${buildHtml}</div>
+    </div>
+    <div class="panel">
+      <div class="panel-h">ФЛОТ</div>
+      <div class="fleet-list">${fleetHtml}</div>
+    </div>`;
+}
+
+function renderMap(state: GameState): string {
+  const targetsHtml = SPACE_TARGETS.map((target) => {
+    const check = canLaunchMission(state, target.id);
+    const locked = Boolean(target.unlockSol && state.sol < target.unlockSol);
+    const shipNames = target.allowedShips
+      .map((shipClass) => SHIP_CLASSES[shipClass].name)
+      .join(", ");
+    return `
+      <div class="space-card target-card${locked ? " locked" : ""}">
+        <div class="space-card-title">${escapeHtml(target.name)}</div>
+        <div class="space-card-meta">${formatDuration(target.durationShifts * SHIFT_DURATION_MS)} · экипаж ${target.crew} · ${shipNames}</div>
+        <div class="space-card-description">${escapeHtml(target.description)}</div>
+        <div class="space-reward">Груз: ${formatReward(target.reward)} · расход: ${formatCost(target.cost)}</div>
+        <button class="space-launch" data-action="launch-mission" data-target="${target.id}" ${check.ok ? "" : "disabled"}>${locked ? "ЗАБЛОКИРОВАНО" : "ЗАПУСТИТЬ"}</button>
+        ${!check.ok && !locked ? `<div class="space-reason">${escapeHtml(check.reason)}</div>` : ""}
+      </div>`;
+  }).join("");
+
+  const active = getActiveMissions(state);
+  const missionsHtml = active.length
+    ? active
+        .map((mission) => {
+          const ship = getShip(state, mission.shipId);
+          const progress = Math.round(getMissionProgress(mission) * 100);
+          return `
+            <div class="space-order">
+              <div class="space-order-head"><b>${escapeHtml(mission.title)}</b><span>${formatDuration(mission.remainingMs)}</span></div>
+              <div class="space-progress"><span style="width:${progress}%"></span></div>
+              <div class="space-meta">${escapeHtml(ship?.name ?? "Корабль")} · ${progress}% · экипаж ${mission.crew}</div>
+              <button class="space-cancel" data-action="cancel-mission" data-mission="${mission.id}">ОТМЕНИТЬ</button>
+            </div>`;
+        })
+        .join("")
+    : `<div class="hint">Нет активных миссий. Выберите цель на карте.</div>`;
+
+  return `
+    <div class="panel">
+      <div class="panel-h">КОСМИЧЕСКАЯ КАРТА</div>
+      <div class="space-summary">Свободный экипаж: ${getAvailableCrew(state)} / ${state.crewTotal}</div>
+      <div class="space-list">${targetsHtml}</div>
+    </div>
+    <div class="panel">
+      <div class="panel-h">МИССИИ В ХОДЕ</div>
+      <div class="space-list">${missionsHtml}</div>
+    </div>`;
+}
+
+function renderSystem(state: GameState): string {
+  return `
+    <div class="panel">
+      <div class="panel-h">СИСТЕМА</div>
+      <div class="ai-message">Сигнал принят.<br/>Имя и диалог с ИИ появятся в следующем этапе.</div>
+      <div class="hint">Текущий статус: ${escapeHtml(state.aiName ?? "не назван")}.</div>
+    </div>`;
+}
+
+export function renderSpaceHud(state: GameState): string {
+  if (state.mode === "shipyard") return renderShipyard(state);
+  if (state.mode === "map") return renderMap(state);
+  if (state.mode === "system") return renderSystem(state);
+  return "";
+}
