@@ -39,6 +39,17 @@ export const RESOURCE_LABELS: Record<keyof Resources, string> = {
 const WEAR_PER_SHIFT = 0.12;
 const WEAR_BROWNOUT_PER_SHIFT = 0.8;
 
+/**
+ * Максимальный шаг симуляции. Офлайн-догон идёт теми же короткими шагами,
+ * что и реальное время: границы энергодефицита и отказа модулей совпадают
+ * с точностью до шага, а не до целой смены.
+ */
+export const MAX_STEP_MS = 10_000;
+
+// Счётчик идентификаторов: длина списка заказов не гарантирует уникальность
+// (отмена или обрезка истории меняют её), а время может совпасть до миллисекунды.
+let orderSequence = 0;
+
 // Работы выполняются сами в реальном времени; игрок только назначает их.
 export const ORDER_TEMPLATES: OrderTemplate[] = [
   {
@@ -226,8 +237,9 @@ export function startOrder(
   const template = getTemplate(kind)!;
   const facility = getFacility(state, facilityId)!;
   payCost(state, template.cost);
+  orderSequence += 1;
   const order: WorkOrder = {
-    id: `order-${state.sol}-${state.shift}-${state.orders.length + 1}-${Date.now() % 100000}`,
+    id: `order-${Date.now()}-${orderSequence}`,
     facilityId,
     kind,
     title: template.title,
@@ -314,6 +326,92 @@ function pruneOrderHistory(state: GameState): void {
   state.orders = [...getActiveOrders(state), ...completed.slice(-40)];
 }
 
+/**
+ * Продвигает одну работу на stepMs. Работа идёт непрерывно, а если цикл
+ * завершился внутри шага — остаток времени сразу переходит новой работе.
+ * Иначе офлайн-догон терял бы до целой смены на каждом стыке цикла.
+ */
+function runOrder(
+  state: GameState,
+  order: WorkOrder,
+  stepMs: number,
+  brownout: boolean,
+  quiet: boolean,
+  summary: TickSummary
+): void {
+  let current: WorkOrder | undefined = order;
+  let timeLeft = stepMs;
+
+  // Защита от нулевых длительностей: не больше нескольких возобновлений за шаг.
+  for (let guard = 0; current && timeLeft > 0 && guard < 8; guard += 1) {
+    const template = getTemplate(current.kind);
+    if (!template) return;
+    const facility = getFacility(state, current.facilityId);
+    const facilityDown = !facility || facility.status === "offline";
+    // Осмотр — единственный способ вернуть отключённый модуль в строй.
+    // Без энергии остальные работы стоят; выработка продолжается, пока ферма жива.
+    const runs =
+      current.kind === "inspect" ||
+      (!facilityDown && (!brownout || current.kind === "generatePower"));
+    if (!runs) return;
+
+    if (
+      !Number.isFinite(current.progressMs) ||
+      current.progressMs < 0 ||
+      current.progressMs >= SHIFT_DURATION_MS
+    ) {
+      current.progressMs = 0;
+    }
+    const part = Math.min(timeLeft, SHIFT_DURATION_MS - current.progressMs);
+
+    // Непрерывная выдача продукта.
+    if (template.yield) {
+      const totalYield = template.yield.perShift * template.shifts;
+      const gain = Math.min(
+        template.yield.perShift * (part / SHIFT_DURATION_MS),
+        Math.max(0, totalYield - current.produced)
+      );
+      if (gain > 0) {
+        addResource(state, template.yield.resource, gain);
+        current.produced += gain;
+        summary.produced[template.yield.resource] =
+          (summary.produced[template.yield.resource] ?? 0) + gain;
+      }
+    }
+
+    current.progressMs += part;
+    timeLeft -= part;
+    // Небольшой допуск на погрешность сложения дробных шагов.
+    if (current.progressMs < SHIFT_DURATION_MS - 1e-6) continue;
+
+    current.progressMs = 0;
+    current.shiftsLeft -= 1;
+    if (current.shiftsLeft > 0) continue;
+
+    completeOrder(state, current);
+    summary.ordersCompleted += 1;
+    if (!quiet) {
+      addLog(
+        state,
+        `${facility?.name ?? "Модуль"}: «${current.title}» завершена.`,
+        "good"
+      );
+    }
+    if (!current.repeat) return;
+
+    const check = canStartOrder(state, current.kind, current.facilityId);
+    if (!check.ok) {
+      current.repeat = false;
+      addLog(state, `Цикл «${current.title}» остановлен: ${check.reason}`, "warn");
+      return;
+    }
+    const ordersBefore = state.orders.length;
+    startOrder(state, current.kind, current.facilityId, { repeat: true, quiet });
+    summary.renewed += 1;
+    current = state.orders[ordersBefore];
+  }
+}
+
 export interface TickSummary {
   shiftsCompleted: number;
   ordersCompleted: number;
@@ -365,7 +463,11 @@ export function tick(
   }
 
   while (remaining > 0) {
-    const step = Math.min(remaining, SHIFT_DURATION_MS - state.shiftElapsedMs);
+    const step = Math.min(
+      remaining,
+      SHIFT_DURATION_MS - state.shiftElapsedMs,
+      MAX_STEP_MS
+    );
     state.shiftElapsedMs += step;
     remaining -= step;
 
@@ -379,56 +481,7 @@ export function tick(
     }
 
     for (const order of getActiveOrders(state)) {
-      const template = getTemplate(order.kind);
-      if (!template) continue;
-      const facility = getFacility(state, order.facilityId);
-      const facilityDown = !facility || facility.status === "offline";
-      // Без энергии работы стоят; выработка продолжается, пока ферма жива.
-      const runs = !facilityDown && (!brownout || order.kind === "generatePower");
-      if (!runs) continue;
-
-      // Непрерывная выдача продукта.
-      if (template.yield) {
-        const totalYield = template.yield.perShift * template.shifts;
-        const gain = Math.min(
-          template.yield.perShift * fraction,
-          Math.max(0, totalYield - order.produced)
-        );
-        if (gain > 0) {
-          addResource(state, template.yield.resource, gain);
-          order.produced += gain;
-          summary.produced[template.yield.resource] =
-            (summary.produced[template.yield.resource] ?? 0) + gain;
-        }
-      }
-
-      order.progressMs += step;
-      while (order.progressMs >= SHIFT_DURATION_MS && order.status === "active") {
-        order.progressMs -= SHIFT_DURATION_MS;
-        order.shiftsLeft -= 1;
-        if (order.shiftsLeft <= 0) {
-          completeOrder(state, order);
-          summary.ordersCompleted += 1;
-          if (!quiet) {
-            const facilityName = getFacility(state, order.facilityId)?.name ?? "Модуль";
-            addLog(state, `${facilityName}: «${order.title}» завершена.`, "good");
-          }
-          if (order.repeat) {
-            const check = canStartOrder(state, order.kind, order.facilityId);
-            if (check.ok) {
-              startOrder(state, order.kind, order.facilityId, { repeat: true, quiet });
-              summary.renewed += 1;
-            } else {
-              order.repeat = false;
-              addLog(
-                state,
-                `Цикл «${order.title}» остановлен: ${check.reason}`,
-                "warn"
-              );
-            }
-          }
-        }
-      }
+      runOrder(state, order, step, brownout, quiet, summary);
     }
 
     // Верфь и миссии используют то же реальное время и офлайн-догоняние.

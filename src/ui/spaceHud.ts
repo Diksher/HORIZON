@@ -70,7 +70,7 @@ function renderFleetRow(state: GameState, ship: Ship): string {
         </div>`
       : "";
   return `
-    <div class="fleet-row">
+    <div class="fleet-row" data-key="fleet:${ship.id}">
       <div class="fleet-name"><b>${escapeHtml(ship.name)}</b><span>${SHIP_CLASSES[ship.class].name} · ${level}/3</span></div>
       <div class="fleet-meta">${ship.status === "mission" ? `в миссии${mission ? ` · ${escapeHtml(mission.title)}` : ""}` : ship.status === "shipyard" ? "обслуживание на верфи" : "готова к полёту"} · состояние ${Math.round(ship.condition)}%</div>
       ${actions}
@@ -92,7 +92,7 @@ function renderShipyard(state: GameState): string {
           const progress = Math.round(getShipyardOrderProgress(order) * 100);
           const stalled = state.resources.energy <= 0;
           return `
-            <div class="space-order${stalled ? " stalled" : ""}">
+            <div class="space-order${stalled ? " stalled" : ""}" data-key="sy:${order.id}">
               <div class="space-order-head"><b>${escapeHtml(title)}</b><span>${stalled ? "ОЖИДАЕТ ЭНЕРГИЮ" : formatDuration(order.remainingMs)}</span></div>
               <div class="space-progress"><span style="width:${progress}%"></span></div>
               <div class="space-meta">${progress}% · ${operation === "build" ? `постройка ${definition.buildShifts} смен(ы)` : "операция верфи"}</div>
@@ -107,7 +107,7 @@ function renderShipyard(state: GameState): string {
       const definition = SHIP_CLASSES[shipClass];
       const check = canStartShipyardOrder(state, shipClass);
       return `
-        <button class="space-card build-card" data-action="build-ship" data-ship-class="${shipClass}" ${check.ok ? "" : "disabled"}>
+        <button class="space-card build-card" data-key="build:${shipClass}" data-action="build-ship" data-ship-class="${shipClass}" ${check.ok ? "" : "disabled"}>
           <span class="space-card-title">${definition.name}</span>
           <span class="space-card-meta">${definition.buildShifts} смен(ы) · ${formatCost(definition.cost)}</span>
           <span class="space-card-description">${definition.description}</span>
@@ -144,7 +144,7 @@ function renderMap(state: GameState): string {
       ? ` · состояние ≥${target.minCondition}%`
       : "";
     return `
-      <div class="space-card target-card${locked ? " locked" : ""}">
+      <div class="space-card target-card${locked ? " locked" : ""}" data-key="target:${target.id}">
         <div class="space-card-title">${escapeHtml(target.name)}</div>
         <div class="space-card-meta">${formatDuration(target.durationShifts * SHIFT_DURATION_MS)} · экипаж ${target.crew} · ${shipNames}${conditionRequirement}</div>
         <div class="space-card-description">${escapeHtml(target.description)}</div>
@@ -161,7 +161,7 @@ function renderMap(state: GameState): string {
           const ship = getShip(state, mission.shipId);
           const progress = Math.round(getMissionProgress(mission) * 100);
           return `
-            <div class="space-order">
+            <div class="space-order" data-key="mission:${mission.id}">
               <div class="space-order-head"><b>${escapeHtml(mission.title)}</b><span>${formatDuration(mission.remainingMs)}</span></div>
               <div class="space-progress"><span style="width:${progress}%"></span></div>
               <div class="space-meta">${escapeHtml(ship?.name ?? "Корабль")} · ${progress}% · экипаж ${mission.crew}</div>

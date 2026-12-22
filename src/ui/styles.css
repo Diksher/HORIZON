@@ -41,6 +41,26 @@ body {
   display: block;
 }
 
+/* без WebGL холст скрывается, а на его месте остаётся спокойная подпись */
+body.no-3d #renderCanvas {
+  display: none;
+}
+.scene-notice {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  max-width: min(420px, 80vw);
+  padding: 10px 14px;
+  color: var(--text-dim);
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-align: center;
+  border: 1px dashed var(--line-soft);
+  pointer-events: none;
+}
+
 /* лёгкие сканлайны + виньетка поверх сцены */
 body::after {
   content: "";
@@ -944,7 +964,7 @@ button.space-card:disabled,
   display: block;
   margin-bottom: 3px;
   color: var(--cyan-2);
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 0.8px;
 }
 .ai-recommendation p {
@@ -959,7 +979,7 @@ button.space-card:disabled,
 }
 .narrative-kicker {
   color: var(--amber);
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 1px;
 }
 .narrative-title {
@@ -1056,14 +1076,14 @@ button.space-card:disabled,
     text-align: left;
   }
   .res-k {
-    font-size: 7px;
-    letter-spacing: 0.4px;
+    font-size: 9px;
+    letter-spacing: 0.2px;
   }
   .res-v {
     font-size: 12px;
   }
   .res-flow {
-    font-size: 8px;
+    font-size: 9px;
   }
   .ai-corner {
     display: none;
@@ -1175,11 +1195,11 @@ button.space-card:disabled,
     align-items: stretch;
   }
   .clock-line {
-    font-size: 8px;
+    font-size: 9px;
     letter-spacing: 0.5px;
   }
   .alerts {
-    font-size: 8px;
+    font-size: 9px;
     letter-spacing: 0.3px;
   }
   .log-list,

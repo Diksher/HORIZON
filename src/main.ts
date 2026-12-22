@@ -18,7 +18,7 @@ import {
   startOrder,
   tick,
 } from "./state/simulation";
-import { loadState, saveState } from "./state/save";
+import { backupState, loadState, saveState, saveStateNow } from "./state/save";
 import { nameAi, resolveNarrativeChoice } from "./state/narrative";
 import {
   cancelMission,
@@ -49,15 +49,45 @@ async function main() {
     : createInitialState();
   state.lastSeenAt = state.lastSeenAt ?? Date.now();
 
+  // Сейв более новой версии нельзя терять: сохраняем его исходную копию
+  // отдельно, прежде чем текущая версия продолжит игру и перезапишет слот.
+  const newerSave = Boolean(loaded && loaded.version > GAME_VERSION);
+  if (newerSave && loaded) await backupState(loaded);
+
   // Колония продолжала работать, пока игра была закрыта: догоняем время.
   const away = catchUpOffline(state, Date.now());
   if (away) {
     state.lastReport = `С возвращением. ${state.lastReport}`;
   }
+  if (newerSave) {
+    state.lastReport =
+      "Сохранение создано более новой версией игры; резервная копия сохранена. " +
+      state.lastReport;
+  }
 
-  const { engine, scene } = createScene(canvas);
-  createEnvironment(scene);
-  createBase(scene);
+  // Без WebGL игра остаётся управляемой: интерфейс работает поверх пустого холста.
+  let engine: ReturnType<typeof createScene>["engine"] | null = null;
+  let scene: ReturnType<typeof createScene>["scene"] | null = null;
+  try {
+    const bundle = createScene(canvas);
+    engine = bundle.engine;
+    scene = bundle.scene;
+    createEnvironment(scene);
+    createBase(scene);
+  } catch (error) {
+    console.warn("3D-сцена недоступна", error);
+    engine?.dispose();
+    engine = null;
+    scene = null;
+    document.body.classList.add("no-3d");
+    const notice = document.createElement("div");
+    notice.className = "scene-notice";
+    notice.setAttribute("role", "status");
+    notice.textContent =
+      "3D-сцена недоступна на этом устройстве · интерфейс работает в текстовом режиме";
+    document.body.appendChild(notice);
+    state.lastReport = `3D-сцена недоступна на этом устройстве. ${state.lastReport}`;
+  }
 
   let last = Date.now();
   let lastSave = last;
@@ -77,8 +107,10 @@ async function main() {
   };
 
   // При закрытии или скрытии вкладки сначала догоняем время, затем сохраняем.
+  // Журнал пишется синхронно: IndexedDB может не успеть зафиксировать запись.
   const persist = () => {
     sync();
+    saveStateNow(state);
     save();
   };
 
@@ -185,8 +217,12 @@ async function main() {
   window.addEventListener("beforeunload", persist);
   window.addEventListener("pagehide", persist);
 
-  engine.runRenderLoop(() => scene.render());
-  window.addEventListener("resize", () => engine.resize());
+  if (engine && scene) {
+    const activeEngine = engine;
+    const activeScene = scene;
+    activeEngine.runRenderLoop(() => activeScene.render());
+    window.addEventListener("resize", () => activeEngine.resize());
+  }
 
   save();
 }

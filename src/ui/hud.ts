@@ -14,6 +14,7 @@ import {
   RESOURCE_LABELS,
 } from "../state/simulation";
 import { renderSpaceHud } from "./spaceHud";
+import { patchHtml } from "./patch";
 
 const MODES: { id: Mode; label: string }[] = [
   { id: "base", label: "БАЗА" },
@@ -338,7 +339,7 @@ export function mountHud(
     if (basePanel) basePanel.hidden = s.mode !== "base";
     if (spacePanel) {
       spacePanel.hidden = s.mode === "base";
-      spacePanel.innerHTML = s.mode === "base" ? "" : renderSpaceHud(s);
+      patchHtml(spacePanel, s.mode === "base" ? "" : renderSpaceHud(s));
       if (aiNameDraft !== null) {
         const input = spacePanel.querySelector<HTMLInputElement>(
           "[data-ai-name-input]"
@@ -390,51 +391,61 @@ export function mountHud(
     tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.mode === s.mode));
 
     if (facilitiesEl) {
-      facilitiesEl.innerHTML = s.facilities
-        .map((facility) => {
-          const selected = facility.id === s.selectedFacilityId ? " selected" : "";
-          return `
-            <button class="facility-card${selected}" data-action="select" data-facility="${facility.id}">
+      patchHtml(
+        facilitiesEl,
+        s.facilities
+          .map((facility) => {
+            const selected = facility.id === s.selectedFacilityId ? " selected" : "";
+            return `
+            <button class="facility-card${selected}" data-key="facility:${facility.id}" data-action="select" data-facility="${facility.id}">
               <span class="facility-card-name">${escapeHtml(facility.name)}</span>
               <span class="facility-card-meta"><i class="status-dot ${facility.status}"></i>${statusLabel(facility.status)} · ${Math.round(facility.condition)}%</span>
             </button>`;
-        })
-        .join("");
+          })
+          .join("")
+      );
     }
 
     const selected = getFacility(s, s.selectedFacilityId) ?? s.facilities[0];
     if (facilityEl && selected) {
-      facilityEl.innerHTML = `
+      patchHtml(
+        facilityEl,
+        `
         <div class="selected-facility">
           <div class="facility-name">${escapeHtml(selected.name)}</div>
           <div class="condition-track"><span style="width:${Math.round(selected.condition)}%"></span></div>
           <div class="facility-meta">Состояние ${Math.round(selected.condition)}% · ${statusLabel(selected.status)}</div>
-        </div>`;
+        </div>`
+      );
     }
 
     if (ordersEl && selected) {
       const templates = getOrderTemplatesForFacility(s, selected.id);
       const hasActive = getActiveOrders(s).some((order) => order.facilityId === selected.id);
-      ordersEl.innerHTML = hasActive
-        ? `<div class="active-order"><b>Работа выполняется</b><span>Прогресс и отмена — в панели «РАБОТЫ В ХОДЕ». Новое назначение доступно после завершения.</span></div>`
-        : templates
-            .map((template) => {
-              const check = canStartOrder(s, template.kind, selected.id);
-              const repeatOn = repeatEl?.checked ?? false;
-              return `
-                <button class="order-card" data-action="order" data-kind="${template.kind}" data-facility="${selected.id}" ${check.ok ? "" : "disabled"}>
+      patchHtml(
+        ordersEl,
+        hasActive
+          ? `<div class="active-order"><b>Работа выполняется</b><span>Прогресс и отмена — в панели «РАБОТЫ В ХОДЕ». Новое назначение доступно после завершения.</span></div>`
+          : templates
+              .map((template) => {
+                const check = canStartOrder(s, template.kind, selected.id);
+                const repeatOn = repeatEl?.checked ?? false;
+                return `
+                <button class="order-card" data-key="tpl:${template.kind}" data-action="order" data-kind="${template.kind}" data-facility="${selected.id}" ${check.ok ? "" : "disabled"}>
                   <span class="order-title">${escapeHtml(template.title)}${repeatOn ? ' <em class="cycle-mark">∞</em>' : ""}</span>
                   <span class="order-meta">${template.crew} экип. · ~${formatDuration(template.shifts * SHIFT_DURATION_MS)}${template.yield ? ` · +${template.yield.perShift} ${RESOURCE_LABELS[template.yield.resource]}/смена` : ""}</span>
                   <span class="order-description">${escapeHtml(template.description)} Расход: ${formatCost(template.cost)}.</span>
                   ${check.ok ? "" : `<span class="order-reason">${escapeHtml(check.reason)}</span>`}
                 </button>`;
-            })
-            .join("");
+              })
+              .join("")
+      );
     }
 
     if (activeEl) {
       const active = getActiveOrders(s);
-      activeEl.innerHTML =
+      patchHtml(
+        activeEl,
         active.length === 0
           ? `<div class="hint">Нет активных работ. Ресурсы не накапливаются — назначьте задания.</div>`
           : active
@@ -443,29 +454,35 @@ export function mountHud(
                 const totalMs = order.shiftsTotal * SHIFT_DURATION_MS;
                 const remainingMs = getOrderRemainingMs(order);
                 const percent = Math.max(0, Math.min(100, ((totalMs - remainingMs) / totalMs) * 100));
+                // Осмотр идёт даже без энергии и на отключённом модуле.
                 const stalled =
-                  (s.resources.energy <= 0 && order.kind !== "generatePower") ||
-                  facility?.status === "offline";
+                  order.kind !== "inspect" &&
+                  ((s.resources.energy <= 0 && order.kind !== "generatePower") ||
+                    facility?.status === "offline");
                 return `
-                  <div class="work-item${stalled ? " stalled" : ""}">
+                  <div class="work-item${stalled ? " stalled" : ""}" data-key="order:${order.id}">
                     <div class="work-line"><b>${escapeHtml(order.title)}${order.repeat ? ' <em class="cycle-mark">∞</em>' : ""}</b><button class="work-cancel" data-action="cancel" data-order="${order.id}">ОТМЕНИТЬ</button></div>
                     <div class="work-line sub"><span>${escapeHtml(facility?.name ?? "")}</span><span>${stalled ? "ПРОСТОЙ" : `ещё ${formatDuration(remainingMs)}`} · экип. ${order.crew} · ${Math.round(percent)}%</span></div>
                     <div class="work-bar"><span style="width:${percent}%"></span></div>
                   </div>`;
               })
-              .join("");
+              .join("")
+      );
     }
 
     if (reportEl) reportEl.textContent = s.lastReport;
     if (logEl) {
-      logEl.innerHTML = s.log
-        .slice(-8)
-        .reverse()
-        .map(
-          (entry) =>
-            `<div class="log-entry ${entry.tone}"><span class="log-time">${entry.sol}.${entry.shift}</span>${escapeHtml(entry.text)}</div>`
-        )
-        .join("");
+      patchHtml(
+        logEl,
+        s.log
+          .slice(-8)
+          .reverse()
+          .map(
+            (entry) =>
+              `<div class="log-entry ${entry.tone}" data-key="log:${entry.id}"><span class="log-time">${entry.sol}.${entry.shift}</span>${escapeHtml(entry.text)}</div>`
+          )
+          .join("")
+      );
     }
     if (alertEl) {
       const lowEnergy = s.resources.energy <= 20;

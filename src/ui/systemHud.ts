@@ -34,7 +34,7 @@ function renderTranscript(state: GameState): string {
             ? "КАНАЛ"
             : state.aiName ?? "ИИ";
       return `
-        <div class="ai-message-row ${message.tone}">
+        <div class="ai-message-row ${message.tone}" data-key="msg:${message.id}">
           <span class="ai-speaker">${escapeHtml(speaker)}</span>
           <span class="ai-message-text">${escapeHtml(message.text)}</span>
         </div>`;
@@ -55,7 +55,7 @@ export function renderSystemHud(state: GameState): string {
           ${event.choices
             .map(
               (choice) => `
-                <button class="narrative-choice" data-action="ai-choice" data-choice="${choice.id}">
+                <button class="narrative-choice" data-key="choice:${choice.id}" data-action="ai-choice" data-choice="${choice.id}">
                   <span class="narrative-choice-label">${escapeHtml(choice.label)}</span>
                   <span class="narrative-choice-description">${escapeHtml(choice.description)}</span>
                 </button>`
@@ -76,8 +76,8 @@ export function renderSystemHud(state: GameState): string {
       <label class="ai-name-label">
         ИМЯ ИИ
         <span class="ai-name-form">
-          <input class="ai-name-input" data-ai-name-input maxlength="24" autocomplete="off" spellcheck="false" value="${escapeHtml(state.aiName ?? "")}" placeholder="Назовите канал" aria-label="Имя ИИ" />
-          <button class="ai-name-button" data-action="name-ai">${state.aiName ? "СОХРАНИТЬ" : "ПОДКЛЮЧИТЬ"}</button>
+          <input class="ai-name-input" data-key="ai-name" data-ai-name-input maxlength="24" autocomplete="off" spellcheck="false" value="${escapeHtml(state.aiName ?? "")}" placeholder="Назовите канал" aria-label="Имя ИИ" />
+          <button class="ai-name-button" data-key="ai-name-button" data-action="name-ai">${state.aiName ? "СОХРАНИТЬ" : "ПОДКЛЮЧИТЬ"}</button>
         </span>
       </label>
       <div class="ai-transcript">${renderTranscript(state)}</div>

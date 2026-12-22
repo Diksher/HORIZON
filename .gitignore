@@ -3,3 +3,8 @@ dist/
 *.log
 .DS_Store
 .vite/
+
+# артефакты проверок
+qa/
+test-results/
+playwright-report/
