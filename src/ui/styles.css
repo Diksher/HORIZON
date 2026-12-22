@@ -840,6 +840,185 @@ button.space-card:disabled,
   opacity: 0.4;
 }
 
+/* канал ИИ и нарратив readiness */
+#hud input {
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ai-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--cyan);
+  font-size: 11px;
+}
+.ai-identity > span:last-child {
+  width: 100%;
+  color: var(--amber);
+  font-size: 9px;
+  letter-spacing: 0.5px;
+}
+.ai-name-label {
+  display: block;
+  color: var(--text-dim);
+  font-size: 9px;
+  letter-spacing: 0.8px;
+}
+.ai-name-form {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+}
+.ai-name-input {
+  min-width: 0;
+  width: 100%;
+  padding: 5px 6px;
+  color: var(--cyan);
+  background: rgba(127, 233, 255, 0.04);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  outline: none;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 12px;
+}
+.ai-name-input:focus {
+  border-color: var(--cyan);
+}
+.ai-name-button {
+  flex-shrink: 0;
+  padding: 5px 6px;
+  color: var(--bg-0);
+  background: var(--cyan);
+  border: 1px solid var(--cyan);
+  border-radius: 2px;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 9px;
+  cursor: pointer;
+}
+.ai-transcript {
+  max-height: 170px;
+  margin: 9px 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.ai-message-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ai-message-row:last-child {
+  border-bottom: 0;
+}
+.ai-speaker {
+  color: var(--cyan-2);
+  font-size: 9px;
+  letter-spacing: 0.8px;
+}
+.ai-message-row.colony .ai-speaker {
+  color: var(--amber);
+}
+.ai-message-text {
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.ai-message-row.warn .ai-message-text {
+  color: var(--amber);
+}
+.ai-message-row.good .ai-message-text {
+  color: var(--cyan);
+}
+.ai-recommendation {
+  margin-bottom: 8px;
+  padding: 6px 7px;
+  background: rgba(127, 233, 255, 0.035);
+  border-left: 2px solid var(--cyan-2);
+}
+.ai-recommendation span {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--cyan-2);
+  font-size: 8px;
+  letter-spacing: 0.8px;
+}
+.ai-recommendation p {
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1.35;
+}
+.narrative-event {
+  padding: 7px;
+  background: rgba(255, 184, 96, 0.035);
+  border: 1px solid rgba(255, 184, 96, 0.25);
+}
+.narrative-kicker {
+  color: var(--amber);
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+.narrative-title {
+  margin: 3px 0 5px;
+  color: var(--cyan);
+  font-family: "Orbitron", sans-serif;
+  font-size: 11px;
+}
+.narrative-text {
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.narrative-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 7px;
+}
+.narrative-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px;
+  color: var(--text);
+  text-align: left;
+  background: rgba(127, 233, 255, 0.035);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.narrative-choice:hover {
+  background: rgba(127, 233, 255, 0.1);
+  border-color: var(--cyan);
+}
+.narrative-choice-label {
+  color: var(--cyan-2);
+  font-size: 10px;
+  line-height: 1.25;
+}
+.narrative-choice-description {
+  color: var(--text-dim);
+  font-size: 9px;
+  line-height: 1.25;
+}
+.narrative-wait {
+  padding: 7px;
+  color: var(--amber);
+  background: rgba(255, 184, 96, 0.035);
+  border: 1px solid rgba(255, 184, 96, 0.2);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.ai-privacy {
+  margin-top: 8px;
+  font-size: 9px;
+}
+
 /* портрет: доки сворачиваются, интерфейс не ломается (landscape — основной) */
 @media (orientation: portrait) {
   .hud-left,

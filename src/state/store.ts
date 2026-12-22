@@ -108,6 +108,19 @@ export interface LogEntry {
   tone: "info" | "warn" | "good";
 }
 
+export type AiSpeaker = "ai" | "colony" | "system";
+export type CorporationDeal = "none" | "accepted" | "declined";
+export type ContactStatus = "unknown" | "open" | "corporate";
+
+export interface AiMessage {
+  id: string;
+  sol: number;
+  shift: number;
+  speaker: AiSpeaker;
+  text: string;
+  tone: "info" | "warn" | "good";
+}
+
 export interface GameState {
   version: number;
   sol: number;
@@ -126,6 +139,10 @@ export interface GameState {
   crewTotal: number;
   mode: Mode;
   aiName: string | null;
+  aiMessages: AiMessage[];
+  resolvedEvents: string[];
+  corporationDeal: CorporationDeal;
+  contactStatus: ContactStatus;
   readiness: Readiness;
   selectedFacilityId: string;
   selectedTargetId: string;
@@ -133,7 +150,7 @@ export interface GameState {
   lastReport: string;
 }
 
-export const GAME_VERSION = 5;
+export const GAME_VERSION = 6;
 export const SAVE_COMPATIBLE_VERSION = 4;
 
 /** Одна смена = 5 минут реального времени. Сол = 15 минут. */
@@ -166,6 +183,10 @@ export function migrateLoadedState(raw: Partial<GameState>): GameState {
       Array.isArray(raw.shipyardOrders) ? raw.shipyardOrders : []
     ).map((order) => ({ ...order, operation: order.operation ?? "build" })),
     missions: Array.isArray(raw.missions) ? raw.missions : [],
+    aiMessages: Array.isArray(raw.aiMessages) ? raw.aiMessages : initial.aiMessages,
+    resolvedEvents: Array.isArray(raw.resolvedEvents) ? raw.resolvedEvents : [],
+    corporationDeal: raw.corporationDeal ?? "none",
+    contactStatus: raw.contactStatus ?? "unknown",
     log: Array.isArray(raw.log) ? raw.log : initial.log,
   };
 
@@ -246,6 +267,21 @@ export function createInitialState(): GameState {
     crewTotal: 6,
     mode: "base",
     aiName: null,
+    aiMessages: [
+      {
+        id: "welcome",
+        sol: 1,
+        shift: 1,
+        speaker: "ai",
+        text:
+          "Сигнал принят. Мы ещё не знаем, кто отправил его. " +
+          "Назовите канал — и мы начнём разговор.",
+        tone: "info",
+      },
+    ],
+    resolvedEvents: [],
+    corporationDeal: "none",
+    contactStatus: "unknown",
     readiness: { cooperation: 0, responsibility: 0, wisdom: 0, humanity: 0 },
     selectedFacilityId: "command",
     selectedTargetId: "lunar-orbit",

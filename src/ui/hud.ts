@@ -33,6 +33,8 @@ export interface HudActions {
   onCancelBuild(orderId: string): void;
   onRepairShip(shipId: string): void;
   onUpgradeShip(shipId: string): void;
+  onNameAi(name: string): void;
+  onNarrativeChoice(choiceId: string): void;
 }
 
 export interface HudHandle {
@@ -185,6 +187,28 @@ export function mountHud(
   const repeatEl = root.querySelector<HTMLInputElement>("[data-repeat]");
 
   let currentState = state;
+  // Панель обновляется каждый тик; черновик имени не должен исчезать при наборе.
+  let aiNameDraft: string | null = null;
+
+  root.addEventListener("input", (event) => {
+    if (
+      event.target instanceof HTMLInputElement &&
+      event.target.matches("[data-ai-name-input]")
+    ) {
+      aiNameDraft = event.target.value;
+    }
+  });
+
+  root.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Enter" &&
+      event.target instanceof HTMLInputElement &&
+      event.target.matches("[data-ai-name-input]")
+    ) {
+      event.preventDefault();
+      root.querySelector<HTMLButtonElement>("[data-action='name-ai']")?.click();
+    }
+  });
 
   root.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
@@ -230,6 +254,15 @@ export function mountHud(
       case "upgrade-ship":
         if (button.dataset.ship) actions.onUpgradeShip(button.dataset.ship);
         break;
+      case "name-ai": {
+        const input = root.querySelector<HTMLInputElement>("[data-ai-name-input]");
+        aiNameDraft = null;
+        actions.onNameAi(input?.value ?? "");
+        break;
+      }
+      case "ai-choice":
+        if (button.dataset.choice) actions.onNarrativeChoice(button.dataset.choice);
+        break;
     }
   });
 
@@ -237,10 +270,37 @@ export function mountHud(
 
   function update(s: GameState) {
     currentState = s;
+    const previousAiInput = spacePanel?.querySelector<HTMLInputElement>(
+      "[data-ai-name-input]"
+    );
+    const aiInputFocused = previousAiInput === root.ownerDocument.activeElement;
+    const aiSelectionStart = aiInputFocused
+      ? previousAiInput?.selectionStart ?? null
+      : null;
+    const aiSelectionEnd = aiInputFocused
+      ? previousAiInput?.selectionEnd ?? null
+      : null;
     if (basePanel) basePanel.hidden = s.mode !== "base";
     if (spacePanel) {
       spacePanel.hidden = s.mode === "base";
       spacePanel.innerHTML = s.mode === "base" ? "" : renderSpaceHud(s);
+      if (aiNameDraft !== null) {
+        const input = spacePanel.querySelector<HTMLInputElement>(
+          "[data-ai-name-input]"
+        );
+        if (input) input.value = aiNameDraft;
+      }
+      if (aiInputFocused) {
+        const input = spacePanel.querySelector<HTMLInputElement>(
+          "[data-ai-name-input]"
+        );
+        if (input) {
+          input.focus();
+          if (aiSelectionStart !== null && aiSelectionEnd !== null) {
+            input.setSelectionRange(aiSelectionStart, aiSelectionEnd);
+          }
+        }
+      }
     }
     resEls.forEach((element) => {
       const key = element.dataset.res as keyof Resources;

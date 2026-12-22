@@ -8,6 +8,7 @@ import type {
   ShipyardOrder,
 } from "./store";
 import { ENERGY_CAP, SHIFT_DURATION_MS } from "./store";
+import { getAiRewardMultiplier, notifyMissionCompleted } from "./narrative";
 
 export interface ShipClassDefinition {
   name: string;
@@ -621,7 +622,8 @@ export function tickSpace(
     }
 
     const upgradeLevel = getShipUpgradeLevel(ship);
-    const rewardMultiplier = 1 + (upgradeLevel - 1) * 0.25;
+    const rewardMultiplier =
+      (1 + (upgradeLevel - 1) * 0.25) * getAiRewardMultiplier(state);
     for (const [resource, baseAmount] of costEntries(target.reward)) {
       const amount = Math.ceil(baseAmount * rewardMultiplier);
       addResource(state, resource, amount);
@@ -641,6 +643,7 @@ export function tickSpace(
     ship.condition = clampCondition(ship.condition - conditionLoss);
     mission.status = "done";
     summary.missionsCompleted += 1;
+    notifyMissionCompleted(state, target.name, ship.name);
     if (!quiet) {
       addSpaceLog(
         state,

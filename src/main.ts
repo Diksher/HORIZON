@@ -19,6 +19,7 @@ import {
   tick,
 } from "./state/simulation";
 import { loadState, saveState } from "./state/save";
+import { nameAi, resolveNarrativeChoice } from "./state/narrative";
 import {
   cancelMission,
   cancelShipyardOrder,
@@ -37,8 +38,8 @@ async function main() {
   const loaded = await loadState();
   const canMigrate =
     loaded &&
-    (loaded.version === SAVE_COMPATIBLE_VERSION ||
-      loaded.version === GAME_VERSION);
+    loaded.version >= SAVE_COMPATIBLE_VERSION &&
+    loaded.version <= GAME_VERSION;
   const state = loaded
     ? canMigrate
       ? migrateLoadedState(loaded)
@@ -142,6 +143,18 @@ async function main() {
     onUpgradeShip: (shipId: string) => {
       sync();
       upgradeShip(state, shipId);
+      hud.update(state);
+      save();
+    },
+    onNameAi: (name: string) => {
+      sync();
+      nameAi(state, name);
+      hud.update(state);
+      save();
+    },
+    onNarrativeChoice: (choiceId: string) => {
+      sync();
+      resolveNarrativeChoice(state, choiceId);
       hud.update(state);
       save();
     },

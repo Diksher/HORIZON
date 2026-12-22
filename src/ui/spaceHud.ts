@@ -17,6 +17,7 @@ import {
   getUpgradeQuote,
 } from "../state/space";
 import { formatDuration, getAvailableCrew } from "../state/simulation";
+import { renderSystemHud } from "./systemHud";
 
 const RESOURCE_LABELS: Record<keyof Resources, string> = {
   regolith: "реголит",
@@ -147,7 +148,7 @@ function renderMap(state: GameState): string {
         <div class="space-card-title">${escapeHtml(target.name)}</div>
         <div class="space-card-meta">${formatDuration(target.durationShifts * SHIFT_DURATION_MS)} · экипаж ${target.crew} · ${shipNames}${conditionRequirement}</div>
         <div class="space-card-description">${escapeHtml(target.description)}</div>
-        <div class="space-reward">Груз: ${formatReward(target.reward)} · расход: ${formatCost(target.cost)}</div>
+        <div class="space-reward">Базовый груз: ${formatReward(target.reward)} · расход: ${formatCost(target.cost)}</div>
         <button class="space-launch" data-action="launch-mission" data-target="${target.id}" ${check.ok ? "" : "disabled"}>${locked ? "ЗАБЛОКИРОВАНО" : "ЗАПУСТИТЬ"}</button>
         ${!check.ok && !locked ? `<div class="space-reason">${escapeHtml(check.reason)}</div>` : ""}
       </div>`;
@@ -173,7 +174,7 @@ function renderMap(state: GameState): string {
   return `
     <div class="panel">
       <div class="panel-h">КОСМИЧЕСКАЯ КАРТА</div>
-      <div class="hint space-intro">Улучшенные корабли приносят больше груза и получают меньше износа.</div>
+      <div class="hint space-intro">Улучшенные корабли приносят больше груза и получают меньше износа. Диалог с ИИ помогает оптимизировать маршрут.</div>
       <div class="space-summary">Свободный экипаж: ${getAvailableCrew(state)} / ${state.crewTotal}</div>
       <div class="space-list">${targetsHtml}</div>
     </div>
@@ -184,12 +185,7 @@ function renderMap(state: GameState): string {
 }
 
 function renderSystem(state: GameState): string {
-  return `
-    <div class="panel">
-      <div class="panel-h">СИСТЕМА</div>
-      <div class="ai-message">Сигнал принят.<br/>Имя и диалог с ИИ появятся в следующем этапе.</div>
-      <div class="hint">Текущий статус: ${escapeHtml(state.aiName ?? "не назван")}.</div>
-    </div>`;
+  return renderSystemHud(state);
 }
 
 export function renderSpaceHud(state: GameState): string {
