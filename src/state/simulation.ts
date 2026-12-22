@@ -14,6 +14,7 @@ import {
   SHIFTS_PER_SOL,
 } from "./store";
 import { getMissionCrew, tickSpace } from "./space";
+import { getReadinessModifiers, notifyColonyStrain } from "./narrative";
 
 export interface OrderTemplate {
   kind: OrderKind;
@@ -387,11 +388,14 @@ export function tick(
       const runs = !facilityDown && (!brownout || order.kind === "generatePower");
       if (!runs) continue;
 
-      // Непрерывная выдача продукта.
+      // Непрерывная выдача продукта. M6: вдохновение экипажа (humanity)
+      // тихо повышает отдачу базовых работ, усталость — снижает.
       if (template.yield) {
-        const totalYield = template.yield.perShift * template.shifts;
+        const effectivePerShift =
+          template.yield.perShift * getReadinessModifiers(state).yieldMultiplier;
+        const totalYield = effectivePerShift * template.shifts;
         const gain = Math.min(
-          template.yield.perShift * fraction,
+          effectivePerShift * fraction,
           Math.max(0, totalYield - order.produced)
         );
         if (gain > 0) {
@@ -444,13 +448,25 @@ export function tick(
     }
 
     // Износ: только у энергозависимых модулей; при дефиците — ускоренный.
-    const wearRate = brownout ? WEAR_BROWNOUT_PER_SHIFT : WEAR_PER_SHIFT;
+    // M6: забота о базе (responsibility) замедляет износ, разлад — ускоряет.
+    const previouslyOffline = new Set(
+      state.facilities.filter((facility) => facility.status === "offline").map((facility) => facility.id)
+    );
+    const baseWearRate = brownout ? WEAR_BROWNOUT_PER_SHIFT : WEAR_PER_SHIFT;
+    const wearRate = baseWearRate * getReadinessModifiers(state).wearMultiplier;
     for (const facility of state.facilities) {
       if (facility.powerDraw > 0) {
         facility.condition = clampCondition(facility.condition - wearRate * fraction);
       }
     }
     updateStatuses(state);
+    const newlyOffline = state.facilities.find(
+      (facility) => facility.status === "offline" && !previouslyOffline.has(facility.id)
+    );
+    if (newlyOffline) {
+      addLog(state, `${newlyOffline.name}: модуль остановился, требуется осмотр.`, "warn");
+      notifyColonyStrain(state, `модуль остановился — ${newlyOffline.name}`);
+    }
 
     if (state.shiftElapsedMs >= SHIFT_DURATION_MS) {
       state.shiftElapsedMs -= SHIFT_DURATION_MS;
@@ -460,6 +476,7 @@ export function tick(
       const shiftLabel = `Сол ${state.sol}, смена ${state.shift}`;
       if (brownout) {
         addLog(state, `${shiftLabel}: энергодефицит, работы остановлены.`, "warn");
+        notifyColonyStrain(state, "brownout");
       }
 
       state.shift += 1;

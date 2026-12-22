@@ -1,7 +1,4 @@
 import "./ui/styles.css";
-import { createScene } from "./engine/scene";
-import { createEnvironment } from "./engine/environment";
-import { createBase } from "./engine/base";
 import { mountHud } from "./ui/hud";
 import {
   createInitialState,
@@ -55,9 +52,25 @@ async function main() {
     state.lastReport = `С возвращением. ${state.lastReport}`;
   }
 
-  const { engine, scene } = createScene(canvas);
-  createEnvironment(scene);
-  createBase(scene);
+  // M6: 3D подгружается лениво после HUD — стартовый бандл меньше,
+  // игра управляется даже если WebGL недоступен.
+  void (async () => {
+    try {
+      const [{ createScene }, { createEnvironment }, { createBase }] =
+        await Promise.all([
+          import("./engine/scene"),
+          import("./engine/environment"),
+          import("./engine/base"),
+        ]);
+      const { engine, scene } = createScene(canvas);
+      createEnvironment(scene);
+      createBase(scene);
+      engine.runRenderLoop(() => scene.render());
+      window.addEventListener("resize", () => engine.resize());
+    } catch (error) {
+      console.warn("3D scene unavailable, HUD-only mode", error);
+    }
+  })();
 
   let last = Date.now();
   let lastSave = last;
@@ -184,9 +197,6 @@ async function main() {
   });
   window.addEventListener("beforeunload", persist);
   window.addEventListener("pagehide", persist);
-
-  engine.runRenderLoop(() => scene.render());
-  window.addEventListener("resize", () => engine.resize());
 
   save();
 }

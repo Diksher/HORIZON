@@ -1,6 +1,7 @@
 import type { GameState } from "../state/store";
 import {
   getAiRecommendation,
+  getConsequenceLines,
   getContactStatusLabel,
   getCurrentNarrativeEvent,
   getNextNarrativeHint,
@@ -84,6 +85,14 @@ export function renderSystemHud(state: GameState): string {
       <div class="ai-recommendation">
         <span>СОВЕТ КОЛОНИИ</span>
         <p>${escapeHtml(getAiRecommendation(state))}</p>
+      </div>
+      <div class="ai-consequences">
+        <span>ПОСЛЕДСТВИЯ РЕШЕНИЙ</span>
+        <ul>
+          ${getConsequenceLines(state)
+            .map((line) => `<li>${escapeHtml(line)}</li>`)
+            .join("")}
+        </ul>
       </div>
       ${choices}
       <div class="hint ai-privacy">Оценки готовности скрыты. Важны наши решения, а не цифры.</div>

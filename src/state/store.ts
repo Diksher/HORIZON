@@ -144,13 +144,15 @@ export interface GameState {
   corporationDeal: CorporationDeal;
   contactStatus: ContactStatus;
   readiness: Readiness;
+  /** Сколько He-3 уже удержала «Аврора» как долю с грузов (M6, длительные последствия). */
+  corporateTributePaid: number;
   selectedFacilityId: string;
   selectedTargetId: string;
   log: LogEntry[];
   lastReport: string;
 }
 
-export const GAME_VERSION = 6;
+export const GAME_VERSION = 7;
 export const SAVE_COMPATIBLE_VERSION = 4;
 
 /** Одна смена = 5 минут реального времени. Сол = 15 минут. */
@@ -187,6 +189,10 @@ export function migrateLoadedState(raw: Partial<GameState>): GameState {
     resolvedEvents: Array.isArray(raw.resolvedEvents) ? raw.resolvedEvents : [],
     corporationDeal: raw.corporationDeal ?? "none",
     contactStatus: raw.contactStatus ?? "unknown",
+    corporateTributePaid:
+      Number.isFinite(raw.corporateTributePaid) && (raw.corporateTributePaid ?? 0) >= 0
+        ? (raw.corporateTributePaid as number)
+        : 0,
     log: Array.isArray(raw.log) ? raw.log : initial.log,
   };
 
@@ -283,6 +289,7 @@ export function createInitialState(): GameState {
     corporationDeal: "none",
     contactStatus: "unknown",
     readiness: { cooperation: 0, responsibility: 0, wisdom: 0, humanity: 0 },
+    corporateTributePaid: 0,
     selectedFacilityId: "command",
     selectedTargetId: "lunar-orbit",
     log: [

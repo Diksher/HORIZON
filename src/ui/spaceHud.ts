@@ -17,6 +17,7 @@ import {
   getUpgradeQuote,
 } from "../state/space";
 import { formatDuration, getAvailableCrew } from "../state/simulation";
+import { getReadinessModifiers } from "../state/narrative";
 import { renderSystemHud } from "./systemHud";
 
 const RESOURCE_LABELS: Record<keyof Resources, string> = {
@@ -134,6 +135,17 @@ function renderShipyard(state: GameState): string {
 }
 
 function renderMap(state: GameState): string {
+  const modifiers = getReadinessModifiers(state);
+  const cohesionNote =
+    modifiers.missionTimeMultiplier < 0.99
+      ? `<div class="hint space-intro">Экипаж слажен: выходы идут быстрее расчётного.</div>`
+      : modifiers.missionTimeMultiplier > 1.01
+        ? `<div class="hint space-intro">В экипаже разлад: выходы занимают больше времени.</div>`
+        : ``;
+  const taxNote =
+    modifiers.heliumTaxRate > 0
+      ? `<div class="hint space-intro">Контракт «Авроры»: часть He-3 с каждого груза удерживается корпорацией.</div>`
+      : ``;
   const targetsHtml = SPACE_TARGETS.map((target) => {
     const check = canLaunchMission(state, target.id);
     const locked = Boolean(target.unlockSol && state.sol < target.unlockSol);
@@ -175,6 +187,8 @@ function renderMap(state: GameState): string {
     <div class="panel">
       <div class="panel-h">КОСМИЧЕСКАЯ КАРТА</div>
       <div class="hint space-intro">Улучшенные корабли приносят больше груза и получают меньше износа. Диалог с ИИ помогает оптимизировать маршрут.</div>
+      ${cohesionNote}
+      ${taxNote}
       <div class="space-summary">Свободный экипаж: ${getAvailableCrew(state)} / ${state.crewTotal}</div>
       <div class="space-list">${targetsHtml}</div>
     </div>

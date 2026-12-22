@@ -8,7 +8,11 @@ import type {
   ShipyardOrder,
 } from "./store";
 import { ENERGY_CAP, SHIFT_DURATION_MS } from "./store";
-import { getAiRewardMultiplier, notifyMissionCompleted } from "./narrative";
+import {
+  getReadinessModifiers,
+  notifyMissionCompleted,
+  notifyShipyardCompleted,
+} from "./narrative";
 
 export interface ShipClassDefinition {
   name: string;
@@ -314,7 +318,11 @@ export function startShipyardOrder(
   }
   const definition = SHIP_CLASSES[shipClass];
   payCost(state, definition.cost);
-  const durationMs = definition.buildShifts * SHIFT_DURATION_MS;
+  const modifiers = getReadinessModifiers(state);
+  const durationMs = Math.max(
+    SHIFT_DURATION_MS,
+    Math.round(definition.buildShifts * SHIFT_DURATION_MS * modifiers.shipyardTimeMultiplier)
+  );
   state.shipyardOrders.push({
     id: `build-${Date.now()}-${state.shipyardOrders.length + 1}`,
     shipClass,
@@ -406,7 +414,11 @@ function startShipService(
   const { ship, quote } = check;
   payCost(state, quote.cost);
   ship.status = "shipyard";
-  const durationMs = quote.shifts * SHIFT_DURATION_MS;
+  const modifiers = getReadinessModifiers(state);
+  const durationMs = Math.max(
+    SHIFT_DURATION_MS,
+    Math.round(quote.shifts * SHIFT_DURATION_MS * modifiers.shipyardTimeMultiplier)
+  );
   state.shipyardOrders.push({
     id: `service-${Date.now()}-${state.shipyardOrders.length + 1}`,
     shipClass: ship.class,
@@ -489,7 +501,11 @@ export function launchMission(
   const target = getSpaceTarget(targetId)!;
   payCost(state, target.cost);
   check.ship.status = "mission";
-  const durationMs = target.durationShifts * SHIFT_DURATION_MS;
+  const modifiers = getReadinessModifiers(state);
+  const durationMs = Math.max(
+    SHIFT_DURATION_MS,
+    Math.round(target.durationShifts * SHIFT_DURATION_MS * modifiers.missionTimeMultiplier)
+  );
   state.missions.push({
     id: `mission-${Date.now()}-${state.missions.length + 1}`,
     shipId: check.ship.id,
@@ -577,6 +593,7 @@ export function tickSpace(
       state.ships.push(ship);
       order.status = "done";
       summary.shipsBuilt += 1;
+      notifyShipyardCompleted(state, definition.name, ship.name);
       if (!quiet) {
         addSpaceLog(state, `Верфь: ${definition.name} ${ship.name} готов к выходу.`, "good");
         state.lastReport = `Постройка завершена: ${ship.name} (${definition.name}).`;
@@ -598,6 +615,11 @@ export function tickSpace(
     if (ship.status === "shipyard") ship.status = "docked";
     order.status = "done";
     summary.servicesCompleted += 1;
+    notifyShipyardCompleted(
+      state,
+      operation === "repair" ? "Ремонт" : "Улучшение",
+      ship.name
+    );
     if (!quiet) {
       const operationName = operation === "repair" ? "ремонт" : "улучшение";
       addSpaceLog(state, `Верфь: операция «${operationName}» для ${ship.name} завершена.`, "good");
@@ -622,10 +644,21 @@ export function tickSpace(
     }
 
     const upgradeLevel = getShipUpgradeLevel(ship);
+    const modifiers = getReadinessModifiers(state);
     const rewardMultiplier =
-      (1 + (upgradeLevel - 1) * 0.25) * getAiRewardMultiplier(state);
+      (1 + (upgradeLevel - 1) * 0.25) * modifiers.rewardMultiplier;
+    let heliumTaxed = 0;
     for (const [resource, baseAmount] of costEntries(target.reward)) {
-      const amount = Math.ceil(baseAmount * rewardMultiplier);
+      let amount = Math.ceil(baseAmount * rewardMultiplier);
+      if (resource === "helium3" && modifiers.heliumTaxRate > 0) {
+        const tax = Math.floor(amount * modifiers.heliumTaxRate);
+        if (tax > 0) {
+          heliumTaxed += tax;
+          amount -= tax;
+          state.corporateTributePaid =
+            (state.corporateTributePaid ?? 0) + tax;
+        }
+      }
       addResource(state, resource, amount);
       summary.produced[resource] = (summary.produced[resource] ?? 0) + amount;
     }
@@ -638,12 +671,23 @@ export function tickSpace(
     ship.status = "docked";
     const conditionLoss = Math.max(
       1,
-      target.conditionLoss - (upgradeLevel - 1) * 2
+      target.conditionLoss - (upgradeLevel - 1) * 2 - modifiers.shipWearReduction
     );
     ship.condition = clampCondition(ship.condition - conditionLoss);
     mission.status = "done";
     summary.missionsCompleted += 1;
-    notifyMissionCompleted(state, target.name, ship.name);
+    notifyMissionCompleted(state, target.name, ship.name, {
+      targetId: target.id,
+      shipCondition: ship.condition,
+      heliumTaxed,
+    });
+    if (heliumTaxed > 0 && !quiet) {
+      addSpaceLog(
+        state,
+        `Доля «Авроры»: удержано ${heliumTaxed} He-3 с груза «${target.name}».`,
+        "warn"
+      );
+    }
     if (!quiet) {
       addSpaceLog(
         state,

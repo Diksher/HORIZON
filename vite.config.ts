@@ -12,5 +12,14 @@ export default defineConfig({
     target: "es2020",
     outDir: "dist",
     sourcemap: false,
+    // Babylon грузится ленивым чанком после HUD; 5 МБ в отдельном файле — ожидаемо.
+    chunkSizeWarningLimit: 5500,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          babylon: ["@babylonjs/core"],
+        },
+      },
+    },
   },
 });

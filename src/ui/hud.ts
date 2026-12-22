@@ -13,6 +13,7 @@ import {
   getTemplate,
   RESOURCE_LABELS,
 } from "../state/simulation";
+import { getReadinessModifiers } from "../state/narrative";
 import { renderSpaceHud } from "./spaceHud";
 
 const MODES: { id: Mode; label: string }[] = [
@@ -71,11 +72,12 @@ function statusLabel(status: string): string {
 /** Потоки ресурсов за смену от активных работ минус расход базы. */
 function flowPerShift(state: GameState): Partial<Record<keyof Resources, number>> {
   const flow: Partial<Record<keyof Resources, number>> = {};
+  const yieldMultiplier = getReadinessModifiers(state).yieldMultiplier;
   for (const order of getActiveOrders(state)) {
     const template = getTemplate(order.kind);
     if (template?.yield) {
       flow[template.yield.resource] =
-        (flow[template.yield.resource] ?? 0) + template.yield.perShift;
+        (flow[template.yield.resource] ?? 0) + template.yield.perShift * yieldMultiplier;
     }
   }
   flow.energy = (flow.energy ?? 0) - getPowerDraw(state);
@@ -421,10 +423,13 @@ export function mountHud(
             .map((template) => {
               const check = canStartOrder(s, template.kind, selected.id);
               const repeatOn = repeatEl?.checked ?? false;
+              const effectiveYield = template.yield
+                ? Math.round(template.yield.perShift * getReadinessModifiers(s).yieldMultiplier)
+                : 0;
               return `
                 <button class="order-card" data-action="order" data-kind="${template.kind}" data-facility="${selected.id}" ${check.ok ? "" : "disabled"}>
                   <span class="order-title">${escapeHtml(template.title)}${repeatOn ? ' <em class="cycle-mark">∞</em>' : ""}</span>
-                  <span class="order-meta">${template.crew} экип. · ~${formatDuration(template.shifts * SHIFT_DURATION_MS)}${template.yield ? ` · +${template.yield.perShift} ${RESOURCE_LABELS[template.yield.resource]}/смена` : ""}</span>
+                  <span class="order-meta">${template.crew} экип. · ~${formatDuration(template.shifts * SHIFT_DURATION_MS)}${template.yield ? ` · +${effectiveYield} ${RESOURCE_LABELS[template.yield.resource]}/смена` : ""}</span>
                   <span class="order-description">${escapeHtml(template.description)} Расход: ${formatCost(template.cost)}.</span>
                   ${check.ok ? "" : `<span class="order-reason">${escapeHtml(check.reason)}</span>`}
                 </button>`;

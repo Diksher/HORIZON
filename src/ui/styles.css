@@ -39,6 +39,9 @@ body {
   touch-action: none;
   z-index: 0;
   display: block;
+  background:
+    radial-gradient(ellipse at 50% 120%, rgba(127, 233, 255, 0.08) 0%, transparent 55%),
+    radial-gradient(ellipse at 50% 35%, #0a1424 0%, var(--bg-0) 70%);
 }
 
 /* лёгкие сканлайны + виньетка поверх сцены */
@@ -951,6 +954,29 @@ button.space-card:disabled,
   color: var(--text);
   font-size: 10px;
   line-height: 1.35;
+}
+.ai-consequences {
+  margin-bottom: 8px;
+  padding: 6px 7px;
+  background: rgba(255, 184, 96, 0.04);
+  border-left: 2px solid var(--amber);
+}
+.ai-consequences span {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--amber);
+  font-size: 8px;
+  letter-spacing: 0.8px;
+}
+.ai-consequences ul {
+  margin: 0;
+  padding-left: 12px;
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.ai-consequences li {
+  margin-bottom: 2px;
 }
 .narrative-event {
   padding: 7px;
