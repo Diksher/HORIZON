@@ -1100,10 +1100,8 @@ button.space-card:disabled,
     position: fixed;
     top: 116px;
     bottom: 142px;
-    left: 10px;
-    right: 10px;
     z-index: 30;
-    width: auto;
+    width: min(86vw, 340px);
     max-height: none;
     margin: 0;
     padding: 6px;
@@ -1114,6 +1112,14 @@ button.space-card:disabled,
     border: 1px solid var(--line);
     box-shadow: 0 0 24px rgba(0, 0, 0, 0.45);
     transition: transform 0.2s ease, visibility 0.2s ease;
+  }
+  .hud-left {
+    left: 10px;
+    right: auto;
+  }
+  .hud-right {
+    right: 10px;
+    left: auto;
   }
   .hud-left {
     transform: translateX(calc(-100% - 20px));

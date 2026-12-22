@@ -233,6 +233,16 @@ export function mountHud(
   let aiNameDraft: string | null = null;
   setDrawer(null);
 
+  // Секции перерисовываются только при изменении HTML: иначе кнопки
+  // каждую секунду пересоздаются, теряют фокус и «отрываются» от DOM
+  // в момент клика.
+  const htmlCache = new Map<string, string>();
+  const setHtml = (el: HTMLElement | null, key: string, html: string) => {
+    if (!el || htmlCache.get(key) === html) return;
+    el.innerHTML = html;
+    htmlCache.set(key, html);
+  };
+
   root.addEventListener("input", (event) => {
     if (
       event.target instanceof HTMLInputElement &&
@@ -340,7 +350,7 @@ export function mountHud(
     if (basePanel) basePanel.hidden = s.mode !== "base";
     if (spacePanel) {
       spacePanel.hidden = s.mode === "base";
-      spacePanel.innerHTML = s.mode === "base" ? "" : renderSpaceHud(s);
+      setHtml(spacePanel, "space", s.mode === "base" ? "" : renderSpaceHud(s));
       if (aiNameDraft !== null) {
         const input = spacePanel.querySelector<HTMLInputElement>(
           "[data-ai-name-input]"
@@ -392,7 +402,10 @@ export function mountHud(
     tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.mode === s.mode));
 
     if (facilitiesEl) {
-      facilitiesEl.innerHTML = s.facilities
+      setHtml(
+        facilitiesEl,
+        "facilities",
+        s.facilities
         .map((facility) => {
           const selected = facility.id === s.selectedFacilityId ? " selected" : "";
           return `
@@ -401,23 +414,31 @@ export function mountHud(
               <span class="facility-card-meta"><i class="status-dot ${facility.status}"></i>${statusLabel(facility.status)} · ${Math.round(facility.condition)}%</span>
             </button>`;
         })
-        .join("");
+        .join("")
+      );
     }
 
     const selected = getFacility(s, s.selectedFacilityId) ?? s.facilities[0];
     if (facilityEl && selected) {
-      facilityEl.innerHTML = `
+      setHtml(
+        facilityEl,
+        "facility",
+        `
         <div class="selected-facility">
           <div class="facility-name">${escapeHtml(selected.name)}</div>
           <div class="condition-track"><span style="width:${Math.round(selected.condition)}%"></span></div>
           <div class="facility-meta">Состояние ${Math.round(selected.condition)}% · ${statusLabel(selected.status)}</div>
-        </div>`;
+        </div>`
+      );
     }
 
     if (ordersEl && selected) {
       const templates = getOrderTemplatesForFacility(s, selected.id);
       const hasActive = getActiveOrders(s).some((order) => order.facilityId === selected.id);
-      ordersEl.innerHTML = hasActive
+      setHtml(
+        ordersEl,
+        "orders",
+        hasActive
         ? `<div class="active-order"><b>Работа выполняется</b><span>Прогресс и отмена — в панели «РАБОТЫ В ХОДЕ». Новое назначение доступно после завершения.</span></div>`
         : templates
             .map((template) => {
@@ -434,12 +455,15 @@ export function mountHud(
                   ${check.ok ? "" : `<span class="order-reason">${escapeHtml(check.reason)}</span>`}
                 </button>`;
             })
-            .join("");
+            .join("")
+      );
     }
 
     if (activeEl) {
       const active = getActiveOrders(s);
-      activeEl.innerHTML =
+      setHtml(
+        activeEl,
+        "active",
         active.length === 0
           ? `<div class="hint">Нет активных работ. Ресурсы не накапливаются — назначьте задания.</div>`
           : active
@@ -458,19 +482,24 @@ export function mountHud(
                     <div class="work-bar"><span style="width:${percent}%"></span></div>
                   </div>`;
               })
-              .join("");
+              .join("")
+      );
     }
 
     if (reportEl) reportEl.textContent = s.lastReport;
     if (logEl) {
-      logEl.innerHTML = s.log
+      setHtml(
+        logEl,
+        "log",
+        s.log
         .slice(-8)
         .reverse()
         .map(
           (entry) =>
             `<div class="log-entry ${entry.tone}"><span class="log-time">${entry.sol}.${entry.shift}</span>${escapeHtml(entry.text)}</div>`
         )
-        .join("");
+        .join("")
+      );
     }
     if (alertEl) {
       const lowEnergy = s.resources.energy <= 20;

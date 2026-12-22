@@ -7,12 +7,14 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "test": "tsc src/ui/hud.ts src/state/save.ts --target ES2020 --module commonjs --moduleResolution node --outDir tests/.build --skipLibCheck --esModuleInterop && printf '{\"type\":\"commonjs\"}' > tests/.build/package.json && node --test tests/game.test.mjs tests/ui.test.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "^7.31.0"
   },
   "devDependencies": {
+    "jsdom": "^24.1.3",
     "typescript": "^5.4.5",
     "vite": "^5.4.0"
   }
