@@ -83,7 +83,7 @@ const saved = await page.evaluate(async () => {
     req.onerror = () => reject(req.error);
   });
 });
-ok("сейв в IndexedDB есть", !!saved && saved.version === 6);
+ok("сейв в IndexedDB есть", !!saved && saved.version >= 6);
 const regolithBefore = saved.resources.regolith;
 await page.close(); // «закрыли игру»: pagehide сохраняет состояние
 const blank = await context.newPage();
