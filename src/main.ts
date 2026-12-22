@@ -5,19 +5,58 @@ import { createBase } from "./engine/base";
 import { mountHud } from "./ui/hud";
 import {
   createInitialState,
-  GAME_VERSION,
+  migrateState,
   type OrderKind,
+  type Resources,
 } from "./state/store";
-import { advanceShift, getFacility, startOrder } from "./state/simulation";
+import {
+  getFacility,
+  startOrder,
+  syncSimulation,
+  type SyncResult,
+} from "./state/simulation";
 import { loadState, saveState } from "./state/save";
+
+const RESOURCE_LABELS: Record<keyof Resources, string> = {
+  regolith: "реголит",
+  ice: "лёд",
+  helium3: "He-3",
+  energy: "энергия",
+};
+
+function formatElapsed(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60000));
+  if (minutes < 60) return `${minutes} мин`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
+}
+
+function describeAway(result: SyncResult, elapsedMs: number): string {
+  const parts: string[] = [
+    `Вас не было ${formatElapsed(elapsedMs)} — прошло смен: ${result.shifts}.`,
+  ];
+  parts.push(
+    result.completed > 0
+      ? `Экипаж завершил работ: ${result.completed}.`
+      : "Активных работ не было — база работала в дежурном режиме."
+  );
+  const gained = (Object.keys(result.gained) as (keyof Resources)[])
+    .filter((key) => result.gained[key] > 0)
+    .map((key) => `+${Math.round(result.gained[key])} ${RESOURCE_LABELS[key]}`);
+  if (gained.length > 0) parts.push(`Получено: ${gained.join(", ")}.`);
+  if (result.deficitShifts > 0) {
+    parts.push(`Энергодефицит смен: ${result.deficitShifts} — технику стоит проверить.`);
+  }
+  return parts.join(" ");
+}
 
 async function main() {
   const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement;
   const hudRoot = document.getElementById("hud") as HTMLElement;
 
-  // Старые M0-сейвы не содержат модулей и работ; начинаем с новой модели.
   const loaded = await loadState();
-  const state = loaded?.version === GAME_VERSION ? loaded : createInitialState();
+  const state = migrateState(loaded) ?? createInitialState(Date.now());
 
   const { engine, scene } = createScene(canvas);
   createEnvironment(scene);
@@ -44,13 +83,38 @@ async function main() {
       startOrder(state, kind, facilityId);
       refresh();
     },
-    onAdvanceShift: () => {
-      advanceShift(state);
-      refresh();
-    },
   });
 
-  // Нет setInterval: симуляция не идёт, пока игрок не завершит смену.
+  // Досчёт времени, прошедшего пока игра была закрыта.
+  const now = Date.now();
+  const absenceMs = now - state.shiftAnchorMs;
+  const away = syncSimulation(state, now);
+  if (away.shifts > 0) {
+    const text = describeAway(away, absenceMs);
+    state.lastReport = text;
+    hud.update(state);
+    hud.showAway(text);
+    void saveState(state);
+  }
+
+  // Живые часы: раз в секунду проверяем, не прошла ли смена.
+  // Сами работы считаются в syncSimulation — время идёт непрерывно.
+  const tick = () => {
+    const t = Date.now();
+    const result = syncSimulation(state, t);
+    if (result.shifts > 0) {
+      refresh();
+    } else {
+      hud.tick(state, t);
+    }
+  };
+  window.setInterval(tick, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tick();
+  });
+
+  const AUTOSAVE_MS = 20000;
+  window.setInterval(() => void saveState(state), AUTOSAVE_MS);
   window.addEventListener("beforeunload", () => void saveState(state));
 
   engine.runRenderLoop(() => scene.render());

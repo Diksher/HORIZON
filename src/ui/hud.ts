@@ -1,4 +1,11 @@
-import type { GameState, Mode, OrderKind, Resources } from "../state/store";
+import {
+  ENERGY_CAP,
+  SHIFT_MS,
+  type GameState,
+  type Mode,
+  type OrderKind,
+  type Resources,
+} from "../state/store";
 import {
   canStartOrder,
   getActiveOrders,
@@ -6,6 +13,8 @@ import {
   getFacility,
   getOrderTemplatesForFacility,
   getPowerDraw,
+  getPowerOutput,
+  getShiftProgress,
 } from "../state/simulation";
 
 const MODES: { id: Mode; label: string }[] = [
@@ -15,15 +24,26 @@ const MODES: { id: Mode; label: string }[] = [
   { id: "system", label: "СИСТЕМА" },
 ];
 
+const RESOURCE_LABELS: Record<keyof Resources, string> = {
+  regolith: "реголит",
+  ice: "лёд",
+  helium3: "He-3",
+  energy: "энергия",
+};
+
 export interface HudActions {
   onMode(mode: Mode): void;
   onSelectFacility(id: string): void;
   onStartOrder(kind: OrderKind, facilityId: string): void;
-  onAdvanceShift(): void;
 }
 
 export interface HudHandle {
+  /** Полная перерисовка (смена, назначение работы, выбор модуля). */
   update(state: GameState): void;
+  /** Дешёвое обновление живых шкал раз в секунду. */
+  tick(state: GameState, now: number): void;
+  /** Баннер «пока вас не было» после офлайн-досчёта. */
+  showAway(text: string): void;
 }
 
 function escapeHtml(value: string): string {
@@ -39,19 +59,23 @@ function escapeHtml(value: string): string {
   });
 }
 
-const RESOURCE_LABELS: Record<keyof Resources, string> = {
-  regolith: "реголит",
-  ice: "лёд",
-  helium3: "He-3",
-  energy: "энергия",
-};
-
 function formatCost(cost: Partial<Resources>): string {
   const entries = (Object.keys(cost) as (keyof Resources)[]).filter(
     (key) => (cost[key] ?? 0) > 0
   );
   if (entries.length === 0) return "без расхода";
   return entries.map((key) => `${cost[key]} ${RESOURCE_LABELS[key]}`).join(" · ");
+}
+
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  if (minutes >= 60) {
+    return `${Math.floor(minutes / 60)} ч ${pad(minutes % 60)} мин`;
+  }
+  return `${pad(minutes)}:${pad(seconds)}`;
 }
 
 function statusLabel(status: string): string {
@@ -79,13 +103,20 @@ export function mountHud(
       </div>
     </div>
 
+    <div class="away-banner" data-away hidden>
+      <div class="away-title">ПОКА ВАС НЕ БЫЛО</div>
+      <div class="away-text" data-away-text></div>
+      <button class="away-close" data-action="dismiss-away">ПРИНЯТО</button>
+    </div>
+
     <div class="hud-left">
       <div class="panel">
         <div class="panel-h">КОЛОНИЯ</div>
         <div class="stat"><span>СОЛ / СМЕНА</span><b data-time></b></div>
         <div class="stat"><span>СВОБОДНЫЙ ЭКИПАЖ</span><b data-crew></b></div>
-        <div class="stat"><span>РАСХОД ЭНЕРГИИ</span><b data-power></b></div>
-        <div class="stat"><span>СИМУЛЯЦИЯ</span><b>ПО ДЕЙСТВИЮ</b></div>
+        <div class="stat"><span>ЭНЕРГОБАЛАНС</span><b data-balance></b></div>
+        <div class="stat"><span>ЗАПАС ЭНЕРГИИ</span><b data-energy></b></div>
+        <div class="stat"><span>В СМЕНЕ</span><b data-active></b></div>
       </div>
       <div class="panel log-panel">
         <div class="panel-h">ЖУРНАЛ</div>
@@ -121,9 +152,13 @@ export function mountHud(
             `<button class="tab" data-action="mode" data-mode="${mode.id}">${mode.label}</button>`
         ).join("")}
       </div>
-      <div class="shift-controls">
-        <div class="alerts" data-alert></div>
-        <button class="advance" data-action="advance">ЗАВЕРШИТЬ СМЕНУ <span>→</span></button>
+      <div class="clock-pill">
+        <div class="clock-row">
+          <span class="clock-sol" data-clock-sol></span>
+          <span class="clock-next">до смены <b data-clock-next></b></span>
+        </div>
+        <div class="clock-track"><span data-clock-fill></span></div>
+        <div class="clock-note" data-clock-note>время идёт, пока вы в игре и вне её</div>
       </div>
     </div>
   `;
@@ -131,7 +166,9 @@ export function mountHud(
   const resEls = root.querySelectorAll<HTMLElement>("[data-res]");
   const timeEl = root.querySelector<HTMLElement>("[data-time]");
   const crewEl = root.querySelector<HTMLElement>("[data-crew]");
-  const powerEl = root.querySelector<HTMLElement>("[data-power]");
+  const balanceEl = root.querySelector<HTMLElement>("[data-balance]");
+  const energyEl = root.querySelector<HTMLElement>("[data-energy]");
+  const activeEl = root.querySelector<HTMLElement>("[data-active]");
   const aiEl = root.querySelector<HTMLElement>("[data-ai]");
   const tabs = root.querySelectorAll<HTMLButtonElement>("[data-action='mode']");
   const facilitiesEl = root.querySelector<HTMLElement>("[data-facilities]");
@@ -139,7 +176,12 @@ export function mountHud(
   const ordersEl = root.querySelector<HTMLElement>("[data-orders]");
   const reportEl = root.querySelector<HTMLElement>("[data-report]");
   const logEl = root.querySelector<HTMLElement>("[data-log]");
-  const alertEl = root.querySelector<HTMLElement>("[data-alert]");
+  const clockSolEl = root.querySelector<HTMLElement>("[data-clock-sol]");
+  const clockNextEl = root.querySelector<HTMLElement>("[data-clock-next]");
+  const clockFillEl = root.querySelector<HTMLElement>("[data-clock-fill]");
+  const clockNoteEl = root.querySelector<HTMLElement>("[data-clock-note]");
+  const awayEl = root.querySelector<HTMLElement>("[data-away]");
+  const awayTextEl = root.querySelector<HTMLElement>("[data-away-text]");
 
   root.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
@@ -158,11 +200,42 @@ export function mountHud(
           actions.onStartOrder(button.dataset.kind as OrderKind, button.dataset.facility);
         }
         break;
-      case "advance":
-        actions.onAdvanceShift();
+      case "dismiss-away":
+        if (awayEl) awayEl.hidden = true;
         break;
     }
   });
+
+  function tick(s: GameState, now: number) {
+    const { fraction, remainingMs } = getShiftProgress(s, now);
+    if (clockSolEl) clockSolEl.textContent = `СОЛ ${s.sol} · СМЕНА ${s.shift}`;
+    if (clockNextEl) clockNextEl.textContent = formatDuration(remainingMs);
+    if (clockFillEl) clockFillEl.style.width = `${Math.round(fraction * 100)}%`;
+    if (clockNoteEl) {
+      const active = getActiveOrders(s);
+      clockNoteEl.textContent =
+        active.length > 0
+          ? `в работе: ${active.map((order) => order.title).join(", ")}`
+          : "экипаж свободен — назначьте работу";
+      clockNoteEl.classList.toggle("idle", active.length === 0);
+    }
+
+    // Живые шкалы активных работ.
+    root.querySelectorAll<HTMLElement>("[data-order-fill]").forEach((fill) => {
+      const total = Number(fill.dataset.total || "1");
+      const left = Number(fill.dataset.left || "0");
+      const progress = Math.max(
+        0,
+        Math.min(1, (total - left + fraction) / total)
+      );
+      fill.style.width = `${Math.round(progress * 100)}%`;
+    });
+    root.querySelectorAll<HTMLElement>("[data-order-eta]").forEach((eta) => {
+      const left = Number(eta.dataset.left || "0");
+      const remain = Math.max(0, left * SHIFT_MS - fraction * SHIFT_MS);
+      eta.textContent = `~${formatDuration(remain)}`;
+    });
+  }
 
   function update(s: GameState) {
     resEls.forEach((element) => {
@@ -171,18 +244,26 @@ export function mountHud(
     });
     if (timeEl) timeEl.textContent = `${s.sol} / ${s.shift}`;
     if (crewEl) crewEl.textContent = `${getAvailableCrew(s)} / ${s.crewTotal}`;
-    if (powerEl) powerEl.textContent = `${getPowerDraw(s)} / смена`;
+    if (balanceEl) {
+      balanceEl.textContent = `+${getPowerOutput(s)} / −${getPowerDraw(s)}`;
+    }
+    if (energyEl) energyEl.textContent = `${Math.floor(s.resources.energy)} / ${ENERGY_CAP}`;
+    if (activeEl) activeEl.textContent = String(getActiveOrders(s).length);
     if (aiEl) aiEl.textContent = s.aiName ?? "СИСТЕМА";
     tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.mode === s.mode));
+
+    const now = Date.now();
+    const { fraction } = getShiftProgress(s, now);
 
     if (facilitiesEl) {
       facilitiesEl.innerHTML = s.facilities
         .map((facility) => {
           const selected = facility.id === s.selectedFacilityId ? " selected" : "";
+          const busy = getActiveOrders(s).find((order) => order.facilityId === facility.id);
           return `
             <button class="facility-card${selected}" data-action="select" data-facility="${facility.id}">
               <span class="facility-card-name">${escapeHtml(facility.name)}</span>
-              <span class="facility-card-meta"><i class="status-dot ${facility.status}"></i>${statusLabel(facility.status)} · ${Math.round(facility.condition)}%</span>
+              <span class="facility-card-meta"><i class="status-dot ${facility.status}"></i>${statusLabel(facility.status)} · ${Math.round(facility.condition)}%${busy ? " · в работе" : ""}</span>
             </button>`;
         })
         .join("");
@@ -201,10 +282,19 @@ export function mountHud(
     if (ordersEl && selected) {
       const active = getActiveOrders(s).filter((order) => order.facilityId === selected.id);
       const activeHtml = active
-        .map(
-          (order) =>
-            `<div class="active-order"><b>${escapeHtml(order.title)}</b><span>${order.shiftsLeft} смен(ы) · экипаж ${order.crew}</span></div>`
-        )
+        .map((order) => {
+          const total = Math.max(1, order.shiftsTotal);
+          const progress = Math.max(
+            0,
+            Math.min(1, (order.shiftsTotal - order.shiftsLeft + fraction) / total)
+          );
+          return `
+            <div class="active-order">
+              <div class="active-order-row"><b>${escapeHtml(order.title)}</b><span data-order-eta data-left="${order.shiftsLeft}"></span></div>
+              <div class="order-progress"><span data-order-fill data-total="${order.shiftsTotal}" data-left="${order.shiftsLeft}" style="width:${Math.round(progress * 100)}%"></span></div>
+              <span>экипаж ${order.crew} · осталось смен: ${order.shiftsLeft} из ${order.shiftsTotal}</span>
+            </div>`;
+        })
         .join("");
       const templates = getOrderTemplatesForFacility(s, selected.id);
       const templatesHtml = templates
@@ -225,7 +315,7 @@ export function mountHud(
     if (reportEl) reportEl.textContent = s.lastReport;
     if (logEl) {
       logEl.innerHTML = s.log
-        .slice(-8)
+        .slice(-10)
         .reverse()
         .map(
           (entry) =>
@@ -233,15 +323,15 @@ export function mountHud(
         )
         .join("");
     }
-    if (alertEl) {
-      alertEl.textContent =
-        s.resources.energy <= 20
-          ? "ВНИМАНИЕ: низкая энергия · назначьте выработку"
-          : "Симуляция остановлена · время идёт по вашему действию";
-      alertEl.classList.toggle("warning", s.resources.energy <= 20);
-    }
+    tick(s, now);
+  }
+
+  function showAway(text: string) {
+    if (!awayEl || !awayTextEl) return;
+    awayTextEl.textContent = text;
+    awayEl.hidden = false;
   }
 
   update(state);
-  return { update };
+  return { update, tick, showAway };
 }

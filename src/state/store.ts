@@ -29,8 +29,10 @@ export interface Facility {
   kind: FacilityKind;
   condition: number;
   status: FacilityStatus;
-  /** Энергия, необходимая модулю на одну смену. */
+  /** Энергия, потребляемая модулем за смену. */
   powerDraw: number;
+  /** Энергия, вырабатываемая модулем за смену. */
+  powerOutput?: number;
 }
 
 export type OrderKind =
@@ -64,8 +66,14 @@ export interface LogEntry {
 export interface GameState {
   version: number;
   sol: number;
-  /** Три смены в сол; время идёт только по команде игрока. */
+  /** Текущая смена в соле (1..SHIFTS_PER_SOL). */
   shift: number;
+  /**
+   * Метка реального времени (мс), с которой началась текущая смена.
+   * Симуляция досчитывает прошедшие смены от неё, поэтому время идёт
+   * и пока игрок отсутствует, и после закрытия вкладки.
+   */
+  shiftAnchorMs: number;
   resources: Resources;
   facilities: Facility[];
   orders: WorkOrder[];
@@ -78,14 +86,21 @@ export interface GameState {
   lastReport: string;
 }
 
-export const GAME_VERSION = 2;
+/** Одна смена длится 5 реальных минут; сол — 3 смены (15 минут). */
+export const SHIFT_MINUTES = 5;
+export const SHIFTS_PER_SOL = 3;
+export const SHIFT_MS = SHIFT_MINUTES * 60 * 1000;
+export const SOLAR_OUTPUT = 10;
+export const ENERGY_CAP = 200;
+export const GAME_VERSION = 3;
 
-export function createInitialState(): GameState {
+export function createInitialState(now = Date.now()): GameState {
   return {
     version: GAME_VERSION,
     sol: 1,
     shift: 1,
-    resources: { regolith: 120, ice: 40, helium3: 8, energy: 100 },
+    shiftAnchorMs: now,
+    resources: { regolith: 120, ice: 40, helium3: 8, energy: 80 },
     facilities: [
       {
         id: "command",
@@ -101,31 +116,32 @@ export function createInitialState(): GameState {
         kind: "habitat",
         condition: 88,
         status: "nominal",
-        powerDraw: 1,
+        powerDraw: 2,
       },
       {
         id: "life-support",
         name: "Жизнеобеспечение",
         kind: "lifeSupport",
-        condition: 76,
-        status: "attention",
+        condition: 90,
+        status: "nominal",
         powerDraw: 3,
       },
       {
         id: "solar",
         name: "Солнечная ферма",
         kind: "solar",
-        condition: 91,
+        condition: 94,
         status: "nominal",
         powerDraw: 0,
+        powerOutput: SOLAR_OUTPUT,
       },
       {
         id: "extractor",
         name: "Добывающий комплекс",
         kind: "extractor",
-        condition: 72,
-        status: "attention",
-        powerDraw: 4,
+        condition: 85,
+        status: "nominal",
+        powerDraw: 3,
       },
     ],
     orders: [],
@@ -139,10 +155,38 @@ export function createInitialState(): GameState {
         id: 1,
         sol: 1,
         shift: 1,
-        text: "База готова к работе. Назначьте экипаж и продолжите смену.",
+        text: "База вышла на связь. Назначьте экипаж на работы — они идут в реальном времени.",
         tone: "info",
       },
     ],
-    lastReport: "Симуляция остановлена. Выберите модуль и назначьте работу.",
+    lastReport: "Смена идёт. Назначьте работу — она выполнится сама, даже если выйти из игры.",
   };
+}
+
+/** Приводит старые сохранения к актуальной модели. null — сейв слишком старый. */
+export function migrateState(raw: unknown, now = Date.now()): GameState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Partial<GameState>;
+  if (candidate.version === GAME_VERSION && Array.isArray(candidate.facilities)) {
+    return candidate as GameState;
+  }
+  if (candidate.version === 2 && Array.isArray(candidate.facilities)) {
+    const fresh = createInitialState(now);
+    const solar = candidate.facilities.find((f) => f.kind === "solar");
+    if (solar) solar.powerOutput = SOLAR_OUTPUT;
+    return {
+      ...fresh,
+      sol: candidate.sol ?? fresh.sol,
+      shift: candidate.shift ?? fresh.shift,
+      resources: { ...fresh.resources, ...(candidate.resources ?? {}) },
+      facilities: candidate.facilities as Facility[],
+      orders: (candidate.orders ?? []).filter((order) => order.status === "active"),
+      crewTotal: candidate.crewTotal ?? fresh.crewTotal,
+      readiness: { ...fresh.readiness, ...(candidate.readiness ?? {}) },
+      log: candidate.log ?? fresh.log,
+      lastReport: fresh.lastReport,
+      shiftAnchorMs: now,
+    };
+  }
+  return null;
 }
