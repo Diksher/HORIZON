@@ -101,7 +101,8 @@ export function mountHud(
       </div>
     </div>
 
-    <div class="hud-left">
+    <div class="hud-left" id="colony-dock">
+      <button type="button" class="drawer-close" data-action="close-drawer" aria-label="Закрыть панель колонии">×</button>
       <div class="panel">
         <div class="panel-h">КОЛОНИЯ</div>
         <div class="stat"><span>СОЛ / СМЕНА</span><b data-time></b></div>
@@ -119,7 +120,8 @@ export function mountHud(
       </div>
     </div>
 
-    <div class="hud-right">
+    <div class="hud-right" id="action-dock">
+      <button type="button" class="drawer-close" data-action="close-drawer" aria-label="Закрыть рабочую панель">×</button>
       <div data-base-panel>
         <div class="panel">
           <div class="panel-h">МОДУЛИ БАЗЫ</div>
@@ -148,6 +150,10 @@ export function mountHud(
     </div>
 
     <div class="hud-bottom">
+      <div class="drawer-controls" aria-label="Мобильные панели">
+        <button type="button" class="drawer-toggle" data-action="drawer" data-drawer="left" aria-controls="colony-dock" aria-expanded="false">КОЛОНИЯ</button>
+        <button type="button" class="drawer-toggle" data-action="drawer" data-drawer="right" aria-controls="action-dock" aria-expanded="false">ПАНЕЛЬ</button>
+      </div>
       <div class="tabs">
         ${MODES.map(
           (mode) =>
@@ -163,6 +169,7 @@ export function mountHud(
         <div class="alerts" data-alert></div>
       </div>
     </div>
+    <button type="button" class="drawer-backdrop" data-action="close-drawer" aria-label="Закрыть панель" tabindex="-1"></button>
   `;
 
   const basePanel = root.querySelector<HTMLElement>("[data-base-panel]");
@@ -185,10 +192,44 @@ export function mountHud(
   const clockEl = root.querySelector<HTMLElement>("[data-clock]");
   const shiftBarEl = root.querySelector<HTMLElement>("[data-shift-bar]");
   const repeatEl = root.querySelector<HTMLInputElement>("[data-repeat]");
+  const colonyDock = root.querySelector<HTMLElement>("#colony-dock");
+  const actionDock = root.querySelector<HTMLElement>("#action-dock");
+  const drawerToggles = root.querySelectorAll<HTMLButtonElement>(
+    "[data-action='drawer']"
+  );
+  const drawerBackdrop = root.querySelector<HTMLButtonElement>(
+    ".drawer-backdrop"
+  );
+
+  type Drawer = "left" | "right";
+  let openDrawer: Drawer | null = null;
+  const setDrawer = (drawer: Drawer | null) => {
+    const previousDrawer = openDrawer;
+    openDrawer = drawer;
+    colonyDock?.classList.toggle("drawer-open", drawer === "left");
+    actionDock?.classList.toggle("drawer-open", drawer === "right");
+    drawerToggles.forEach((toggle) => {
+      toggle.setAttribute(
+        "aria-expanded",
+        String(toggle.dataset.drawer === drawer)
+      );
+    });
+    drawerBackdrop?.classList.toggle("visible", drawer !== null);
+    if (drawer) {
+      const dock = drawer === "left" ? colonyDock : actionDock;
+      dock?.querySelector<HTMLButtonElement>(".drawer-close")?.focus();
+    } else if (previousDrawer) {
+      drawerToggles.forEach((toggle) => {
+        if (toggle.dataset.drawer === previousDrawer) toggle.focus();
+      });
+    }
+  };
+  const closeDrawers = () => setDrawer(null);
 
   let currentState = state;
   // Панель обновляется каждый тик; черновик имени не должен исчезать при наборе.
   let aiNameDraft: string | null = null;
+  setDrawer(null);
 
   root.addEventListener("input", (event) => {
     if (
@@ -200,6 +241,10 @@ export function mountHud(
   });
 
   root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeDrawers();
+      return;
+    }
     if (
       event.key === "Enter" &&
       event.target instanceof HTMLInputElement &&
@@ -216,6 +261,16 @@ export function mountHud(
     if (!button || !root.contains(button)) return;
 
     switch (button.dataset.action) {
+      case "drawer": {
+        const drawer = button.dataset.drawer;
+        if (drawer === "left" || drawer === "right") {
+          setDrawer(openDrawer === drawer ? null : drawer);
+        }
+        break;
+      }
+      case "close-drawer":
+        closeDrawers();
+        break;
       case "mode":
         if (button.dataset.mode) actions.onMode(button.dataset.mode as Mode);
         break;

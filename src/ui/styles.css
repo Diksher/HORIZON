@@ -1019,29 +1019,171 @@ button.space-card:disabled,
   font-size: 9px;
 }
 
+/* Мобильные drawers включены только в portrait; в landscape доки всегда видимы. */
+.drawer-controls,
+.drawer-close,
+.drawer-backdrop {
+  display: none;
+}
+
 /* портрет: доки сворачиваются, интерфейс не ломается (landscape — основной) */
 @media (orientation: portrait) {
-  .hud-left,
-  .hud-right {
-    position: static;
-    width: auto;
-    margin: 0 18px;
-  }
   .hud-top {
+    z-index: 40;
     flex-direction: column;
     align-items: stretch;
+    gap: 7px;
+    padding: 10px 12px;
+  }
+  .brand-title {
+    font-size: 20px;
+    letter-spacing: 4px;
+  }
+  .brand-sub {
+    font-size: 9px;
+    letter-spacing: 2px;
   }
   .resources {
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
   }
+  .res {
+    min-width: 0;
+    padding: 4px 5px;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .res-k {
+    font-size: 7px;
+    letter-spacing: 0.4px;
+  }
+  .res-v {
+    font-size: 12px;
+  }
+  .res-flow {
+    font-size: 8px;
+  }
+  .ai-corner {
+    display: none;
+  }
+
+  .hud-left,
+  .hud-right {
+    position: fixed;
+    top: 116px;
+    bottom: 142px;
+    left: 10px;
+    right: 10px;
+    z-index: 30;
+    width: auto;
+    max-height: none;
+    margin: 0;
+    padding: 6px;
+    overflow-y: auto;
+    visibility: hidden;
+    pointer-events: none;
+    background: rgba(5, 8, 15, 0.94);
+    border: 1px solid var(--line);
+    box-shadow: 0 0 24px rgba(0, 0, 0, 0.45);
+    transition: transform 0.2s ease, visibility 0.2s ease;
+  }
+  .hud-left {
+    transform: translateX(calc(-100% - 20px));
+  }
+  .hud-right {
+    transform: translateX(calc(100% + 20px));
+  }
+  .hud-left.drawer-open,
+  .hud-right.drawer-open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .drawer-close {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-left: auto;
+    color: var(--cyan);
+    background: var(--bg-1);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .drawer-backdrop.visible {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.48);
+    border: 0;
+    pointer-events: auto;
+  }
+
   .hud-bottom {
+    z-index: 40;
     flex-direction: column;
     align-items: stretch;
+    gap: 6px;
+    padding: 8px 10px;
+    background: linear-gradient(0deg, rgba(5, 8, 15, 0.96), rgba(5, 8, 15, 0.72));
+  }
+  .drawer-controls {
+    display: flex;
+    gap: 6px;
+  }
+  .drawer-toggle {
+    flex: 1;
+    padding: 6px 8px;
+    color: var(--cyan-2);
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: 2px;
+    font-family: "Orbitron", sans-serif;
+    font-size: 9px;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+  .drawer-toggle[aria-expanded="true"] {
+    color: var(--bg-0);
+    background: var(--cyan);
+    border-color: var(--cyan);
   }
   .tabs {
     justify-content: space-between;
   }
   .tab {
     flex: 1;
+    padding: 7px 4px;
+    font-size: 9px;
+    letter-spacing: 1px;
+  }
+  .shift-clock {
+    min-width: 0;
+    align-items: stretch;
+  }
+  .clock-line {
+    font-size: 8px;
+    letter-spacing: 0.5px;
+  }
+  .alerts {
+    font-size: 8px;
+    letter-spacing: 0.3px;
+  }
+  .log-list,
+  .ai-transcript {
+    max-height: 140px;
   }
 }

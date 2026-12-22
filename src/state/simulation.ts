@@ -353,6 +353,16 @@ export function tick(
   };
   const quiet = options.offline === true;
   let remaining = Math.min(Math.max(0, deltaMs), OFFLINE_CATCHUP_CAP_MS);
+  if (Number.isNaN(remaining)) remaining = 0;
+  // Защита от повреждённого сейва: иначе step мог бы стать нулевым
+  // и зациклить досчёт реального времени.
+  if (
+    !Number.isFinite(state.shiftElapsedMs) ||
+    state.shiftElapsedMs < 0 ||
+    state.shiftElapsedMs >= SHIFT_DURATION_MS
+  ) {
+    state.shiftElapsedMs = 0;
+  }
 
   while (remaining > 0) {
     const step = Math.min(remaining, SHIFT_DURATION_MS - state.shiftElapsedMs);
@@ -517,9 +527,10 @@ function buildReport(
  */
 export function catchUpOffline(state: GameState, nowMs: number): TickSummary | null {
   if (!Number.isFinite(nowMs)) return null;
+  if (!Number.isFinite(state.lastSeenAt)) state.lastSeenAt = nowMs;
   const awayMs = nowMs - state.lastSeenAt;
   state.lastSeenAt = nowMs;
-  if (awayMs < 1_000) return null;
+  if (!Number.isFinite(awayMs) || awayMs < 1_000) return null;
   const summary = tick(state, awayMs, { offline: true });
   const producedParts = (Object.keys(summary.produced) as (keyof Resources)[])
     .filter((key) => (summary.produced[key] ?? 0) >= 1)

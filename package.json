@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "HORIZON — симулятор освоения дальнего космоса (2081). Браузер → мобильный → APK.",
+  "description": "HORIZON — симулятор освоения дальнего космоса (2081). Браузерная и мобильная landscape-версия.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
